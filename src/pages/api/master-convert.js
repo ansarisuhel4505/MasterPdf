@@ -36,11 +36,7 @@ function isValidHttpUrl(value) {
 
 function sanitizeWinAnsiText(text, { singleLine = false } = {}) {
   let str = String(text || '');
-  if (singleLine) {
-    str = str.replace(/[\r\n]+/g, ' ');
-  } else {
-    str = str.replace(/\r\n?/g, '\n');
-  }
+  str = singleLine ? str.replace(/[\r\n]+/g, ' ') : str.replace(/\r\n?/g, '\n');
   return str.replace(/[^\x09\x0A\x20-\x7E\xA0-\xFF]/g, '?');
 }
 
@@ -48,10 +44,7 @@ function safeHexToRgb(hex, fallback = rgb(0, 0, 0)) {
   if (!hex || typeof hex !== 'string') return fallback;
   let clean = hex.trim().replace(/^#/, '');
   if (clean.length === 3) {
-    clean = clean
-      .split('')
-      .map((c) => c + c)
-      .join('');
+    clean = clean.split('').map((c) => c + c).join('');
   }
   if (!/^[0-9a-fA-F]{6}$/.test(clean)) return fallback;
   return rgb(
@@ -65,6 +58,17 @@ function normalizeAngle(deg) {
   const num = Number(deg);
   if (!Number.isFinite(num)) return 0;
   return ((Math.round(num) % 360) + 360) % 360;
+}
+
+function normalizePageIndicesToOneBased(indices) {
+  if (!Array.isArray(indices) || indices.length === 0) return [];
+  const nums = indices
+    .map((n) => parseInt(n, 10))
+    .filter((n) => Number.isInteger(n) && n >= 0);
+  if (nums.length === 0) return [];
+  const hasZero = nums.some((n) => n === 0);
+  const adjusted = hasZero ? nums.map((n) => n + 1) : nums;
+  return Array.from(new Set(adjusted)).sort((a, b) => a - b);
 }
 
 function parsePageNumbers(input, totalPages) {
@@ -105,23 +109,17 @@ function computeLineDiffStats(text1 = '', text2 = '') {
       .map((l) => l.trim())
       .filter(Boolean);
 
-  const lines1 = normalize(text1);
-  const lines2 = normalize(text2);
-
   const countMap = (lines) => {
     const map = new Map();
-    for (const line of lines) {
-      map.set(line, (map.get(line) || 0) + 1);
-    }
+    for (const line of lines) map.set(line, (map.get(line) || 0) + 1);
     return map;
   };
 
-  const m1 = countMap(lines1);
-  const m2 = countMap(lines2);
+  const m1 = countMap(normalize(text1));
+  const m2 = countMap(normalize(text2));
 
   let additions = 0;
   let deletions = 0;
-
   for (const [line, c2] of m2.entries()) {
     const c1 = m1.get(line) || 0;
     if (c2 > c1) additions += c2 - c1;
@@ -152,32 +150,194 @@ function parseJsonLoose(raw = '') {
   return JSON.parse(cleaned);
 }
 
-async function callGroqChat(promptText, { temperature = 0.3, model } = {}) {
+function normalizeOcrLang(lang) {
+  const map = {
+    eng: 'en',
+    hin: 'auto',
+    spa: 'es',
+    fra: 'fr',
+    deu: 'de',
+    chi_sim: 'zh-Hans',
+    chi_tra: 'zh-Hant',
+    jpn: 'ja',
+    kor: 'ko',
+    ara: 'ar',
+    rus: 'ru',
+    por: 'pt',
+    ita: 'it',
+    nld: 'nl',
+    pol: 'pl',
+    tur: 'tr',
+  };
+  const key = String(lang || 'auto').trim().toLowerCase();
+  if (map[key]) return map[key];
+  const allowed = new Set([
+    'auto', 'ar', 'ca', 'zh-hans', 'zh-hant', 'da', 'nl', 'en', 'fi', 'fr',
+    'de', 'el', 'he', 'it', 'ja', 'ko', 'lt', 'no', 'pl', 'pt', 'ro', 'ru',
+    'sl', 'es', 'sv', 'th', 'tr', 'uk',
+  ]);
+  if (allowed.has(key)) {
+    return key === 'zh-hans' ? 'zh-Hans' : key === 'zh-hant' ? 'zh-Hant' : key;
+  }
+  return 'auto';
+}
+
+function splitTextIntoChunks(text, maxChars = 4000) {
+  const chunks = [];
+  let remaining = String(text || '').trim();
+  while (remaining.length > maxChars) {
+    let splitAt = remaining.lastIndexOf('\n\n', maxChars);
+    if (splitAt < maxChars * 0.5) splitAt = remaining.lastIndexOf('\n', maxChars);
+    if (splitAt < maxChars * 0.5) splitAt = remaining.lastIndexOf(' ', maxChars);
+    if (splitAt <= 0) splitAt = maxChars;
+    chunks.push(remaining.slice(0, splitAt).trim());
+    remaining = remaining.slice(splitAt).trim();
+  }
+  if (remaining) chunks.push(remaining);
+  return chunks;
+}
+
+function rawTextToBasicMarkdown(rawText, options = {}) {
+  const lines = String(rawText || '').replace(/\r\n?/g, '\n').split('\n');
+  const cleaned = lines
+    .filter((line) => {
+      if (!options.removeNoise) return true;
+      const trimmed = line.trim();
+      if (/^page\s+\d+(\s+of\s+\d+)?$/i.test(trimmed)) return false;
+      if (/^\d{1,4}$/.test(trimmed)) return false;
+      return true;
+    })
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return '';
+      if (options.includeLists && /^[•●◦▪]\s*/.test(trimmed)) {
+        return `- ${trimmed.replace(/^[•●◦▪]\s*/, '')}`;
+      }
+      if (
+        options.includeHeadings &&
+        trimmed.length <= 70 &&
+        /^[A-Z0-9][A-Z0-9\s:–—-]{3,}$/.test(trimmed)
+      ) {
+        return `## ${trimmed}`;
+      }
+      return trimmed;
+    });
+  return cleaned.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function callGroqChat(
+  promptText,
+  {
+    temperature = 0.3,
+    model,
+    maxCompletionTokens = 4096,
+    reasoningEffort = 'low',
+  } = {}
+) {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
     throw new Error('GROQ_API_KEY is missing in server environment.');
   }
 
   const activeModel = model || process.env.CURRENT_GROQ_MODEL || DEFAULT_GROQ_MODEL;
-  const aiResponse = await fetch(GROQ_CHAT_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
+  const isGptOss = /gpt-oss/i.test(activeModel);
+
+  const payload = {
+    model: activeModel,
+    messages: [{ role: 'user', content: promptText }],
+    temperature,
+    max_completion_tokens: maxCompletionTokens,
+    ...(isGptOss
+      ? { reasoning_effort: reasoningEffort, include_reasoning: false }
+      : {}),
+  };
+
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const aiResponse = await fetch(GROQ_CHAT_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const rawText = await aiResponse.text();
+    let data = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      console.error('[groq-non-json]', {
+        model: activeModel,
+        status: aiResponse.status,
+        attempt,
+        preview: rawText.slice(0, 300),
+      });
+      if (attempt < 2 && aiResponse.ok) {
+        await sleep(500);
+        continue;
+      }
+      throw new Error(`Groq returned invalid JSON (HTTP ${aiResponse.status}).`);
+    }
+
+    if (aiResponse.status === 429 && attempt < 2) {
+      const retryAfterSec = parseFloat(aiResponse.headers.get('retry-after') || '2');
+      const waitMs = Math.min(4000, Math.max(800, Number.isFinite(retryAfterSec) ? retryAfterSec * 1000 : 2000));
+      console.warn('[groq-rate-limit-retry]', { model: activeModel, waitMs });
+      await sleep(waitMs);
+      continue;
+    }
+
+    if (!aiResponse.ok) {
+      throw new Error(data?.error?.message || `Groq API failed (HTTP ${aiResponse.status})`);
+    }
+
+    const choice = data?.choices?.[0];
+    const content =
+      typeof choice?.message?.content === 'string'
+        ? choice.message.content.trim()
+        : '';
+
+    if (content) return content;
+
+    console.error('[groq-empty-content]', {
       model: activeModel,
-      messages: [{ role: 'user', content: promptText }],
-      temperature,
-    }),
-  });
+      attempt,
+      finishReason: choice?.finish_reason,
+      usage: data?.usage,
+      hasError: Boolean(data?.error),
+      rawKeys: Object.keys(data || {}),
+    });
 
-  const data = await aiResponse.json().catch(() => ({}));
-  if (!aiResponse.ok || !data?.choices?.[0]?.message?.content) {
-    throw new Error(data?.error?.message || `Groq API failed (HTTP ${aiResponse.status})`);
+    if (attempt < 2) {
+      if (choice?.finish_reason === 'length') {
+        payload.max_completion_tokens = Math.min(8192, payload.max_completion_tokens * 2);
+      }
+      await sleep(400);
+      continue;
+    }
+
+    throw new Error(
+      `Groq returned empty content (finish_reason: ${choice?.finish_reason || 'unknown'}).`
+    );
   }
+}
 
-  return data.choices[0].message.content;
+async function estimateConfidenceScore(sourceText, outputText, taskLabel) {
+  try {
+    const raw = await callGroqChat(
+      `Estimate a conservative quality/completeness score (integer 0 to 100) for the following ${taskLabel} relative to the source document. Reply with ONLY the integer number.\n\nSource excerpt:\n${String(sourceText || '').slice(0, 2500)}\n\nOutput excerpt:\n${String(outputText || '').slice(0, 2500)}`,
+      { temperature: 0, maxCompletionTokens: 256, reasoningEffort: 'low' }
+    );
+    const match = String(raw).match(/\b(100|[1-9]?\d)\b/);
+    if (!match) return null;
+    const score = parseInt(match[1], 10);
+    return Number.isInteger(score) && score >= 0 && score <= 100 ? score : null;
+  } catch {
+    return null;
+  }
 }
 
 async function applyTextWatermark(convertapi, fileUrl, wm = {}) {
@@ -193,7 +353,7 @@ async function applyTextWatermark(convertapi, fileUrl, wm = {}) {
     Text: String(wm.text || 'CONFIDENTIAL'),
     Style: wm.style || 'stamp',
     FontSize: String(Math.min(200, Math.max(1, Number(wm.fontSize) || 40))),
-    Opacity: String(Math.min(100, Math.max(1, Number(wm.opacity) || 30))),
+    Opacity: String(Math.min(100, Math.max(0, Number(wm.opacity ?? 30)))),
     Rotate: String(normalizeAngle(wm.rotation ?? wm.rotate ?? 0)),
     FontColor: wm.color || '#000000',
     HorizontalAlignment: wm.horizontalAlignment || hAlign,
@@ -215,6 +375,126 @@ async function fetchUrlBuffer(url) {
     throw new Error(`Failed to fetch source file (HTTP ${response.status}).`);
   }
   return response.arrayBuffer();
+}
+
+async function compressPdfToTarget(convertapi, fileUrl, compressSize, compressUnit) {
+  const numericSize = parseInt(compressSize, 10);
+  const targetBytes =
+    Number.isFinite(numericSize) && numericSize > 0
+      ? compressUnit === 'MB'
+        ? numericSize * 1024 * 1024
+        : numericSize * 1024
+      : null;
+
+  const first = await convertapi.convert(
+    'compress',
+    {
+      File: fileUrl,
+      ImageQuality: '70',
+      ImageResolution: '130',
+      Optimize: 'true',
+      RemoveDuplicates: 'true',
+      RemoveUnusedResources: 'true',
+    },
+    'pdf'
+  );
+  let bestUrl = extractFirstFileUrl(first) || fileUrl;
+  const firstSize = extractFirstFileSize(first);
+
+  if (targetBytes && firstSize && firstSize > targetBytes) {
+    try {
+      const aggressive = await convertapi.convert(
+        'compress',
+        {
+          File: fileUrl,
+          ImageQuality: '35',
+          ImageResolution: '72',
+          Optimize: 'true',
+          RemoveMetadata: 'true',
+          RemoveDuplicates: 'true',
+          RemoveUnusedResources: 'true',
+        },
+        'pdf'
+      );
+      const aggressiveUrl = extractFirstFileUrl(aggressive);
+      const aggressiveSize = extractFirstFileSize(aggressive);
+      if (aggressiveUrl && (!aggressiveSize || aggressiveSize < firstSize)) {
+        bestUrl = aggressiveUrl;
+      }
+    } catch {
+      // Keep first compressed output if aggressive pass fails
+    }
+  }
+
+  return bestUrl;
+}
+
+async function applyPdfPostTransforms(convertapi, initialUrl, options = {}) {
+  let finalUrl = initialUrl;
+
+  if (options.splitRange) {
+    const pdfBytes = await fetchUrlBuffer(finalUrl);
+    const pdfDoc = await PDFDocument.load(pdfBytes);
+    const validPages = parsePageNumbers(options.splitRange, pdfDoc.getPageCount());
+    if (validPages.length > 0) {
+      const newDoc = await PDFDocument.create();
+      const copied = await newDoc.copyPages(
+        pdfDoc,
+        validPages.map((p) => p - 1)
+      );
+      copied.forEach((p) => newDoc.addPage(p));
+      const blob = await put(`extracted-${Date.now()}.pdf`, await newDoc.save(), {
+        access: 'public',
+        contentType: 'application/pdf',
+      });
+      finalUrl = blob.url;
+    }
+  }
+
+  if (options.watermark) {
+    finalUrl = await applyTextWatermark(convertapi, finalUrl, {
+      text: options.watermark,
+      position: options.watermarkPosition,
+      fontSize: options.watermarkFontSize || 24,
+      opacity: options.watermarkOpacity ?? 30,
+      rotation: options.watermarkRotation ?? 45,
+      color: options.watermarkColor || '#000000',
+    });
+  }
+
+  if (options.compress) {
+    try {
+      finalUrl = await compressPdfToTarget(
+        convertapi,
+        finalUrl,
+        options.compressSize,
+        options.compressUnit
+      );
+    } catch {
+      // Keep uncompressed PDF if compression fails
+    }
+  }
+
+  if (options.password) {
+    const perms = [];
+    if (options.permissions?.print) perms.push('Print');
+    if (options.permissions?.highPrint) perms.push('HighQualityPrint');
+    if (options.permissions?.copy) perms.push('Copy');
+    if (options.permissions?.modify) perms.push('Modify');
+
+    const encOpts = {
+      File: finalUrl,
+      UserPassword: options.password,
+      OwnerPassword: options.password,
+    };
+    if (perms.length > 0) encOpts.Permissions = perms.join(',');
+
+    finalUrl =
+      extractFirstFileUrl(await convertapi.convert('encrypt', encOpts, 'pdf')) ||
+      finalUrl;
+  }
+
+  return finalUrl;
 }
 
 export default async function handler(req, res) {
@@ -245,7 +525,6 @@ export default async function handler(req, res) {
   const fileUrls = rawUrls.filter((u) => isValidHttpUrl(u));
   const primaryFileUrl = fileUrls[0] || '';
 
-  // Actions that do not strictly require a remote fileUrl
   const noUrlRequired =
     action === 'html-to-pdf' ||
     action === 'ai-redact-detect' ||
@@ -349,7 +628,11 @@ Rules:
 Text to analyze:
 ${text}`;
 
-      const content = await callGroqChat(prompt, { temperature: 0.1 });
+      const content = await callGroqChat(prompt, {
+        temperature: 0.1,
+        maxCompletionTokens: 1024,
+        reasoningEffort: 'low',
+      });
       let entities = [];
       try {
         const parsed = parseJsonLoose(content);
@@ -398,7 +681,6 @@ ${text}`;
           let scaledWidth;
           let scaledHeight;
 
-          // Prefer normalized percentage coordinates sent by redact-pdf.jsx
           if (
             Number.isFinite(box.xPct) &&
             Number.isFinite(box.yPct) &&
@@ -458,7 +740,7 @@ ${text}`;
       return res.status(200).json({ success: true, downloadUrl: blob.url });
     }
 
-    // All remaining actions use ConvertAPI
+    // All remaining actions require ConvertAPI
     const convertapi = getConvertApiClient();
 
     // ==========================================
@@ -474,8 +756,7 @@ ${text}`;
           /[^a-zA-Z0-9._-]/g,
           '_'
         );
-        const uploaded = await convertapi.upload(Readable.from(fileBuffer), safeName);
-        convertOptions.File = uploaded;
+        convertOptions.File = await convertapi.upload(Readable.from(fileBuffer), safeName);
       } else {
         convertOptions.File = primaryFileUrl;
       }
@@ -483,8 +764,7 @@ ${text}`;
       if (options.preserveLayout) convertOptions.PreserveLayout = 'true';
       if (options.ocrEnabled) {
         convertOptions.Ocr = 'true';
-        convertOptions.OcrLanguage =
-          options.ocrLanguage === 'eng' ? 'en' : options.ocrLanguage || 'en';
+        convertOptions.OcrLanguage = normalizeOcrLang(options.ocrLanguage || 'en');
       }
       if (options.highQuality || options.ocrEnabled) {
         convertOptions.ImageResolution = '300';
@@ -493,55 +773,107 @@ ${text}`;
       result = await convertapi.convert('docx', convertOptions, 'pdf');
     } else if (action === 'pdf-to-excel') {
       const options = body.options || {};
+      const outputFormat = options.outputFormat === 'csv' ? 'csv' : 'xlsx';
       const outputUrls = [];
+      const warnings = [];
+      const safePages = normalizePageIndicesToOneBased(options.pageIndices);
 
       for (const url of fileUrls) {
         const convertOptions = { File: url };
-        if (options.ocrEnabled) convertOptions.Ocr = 'true';
-        if (options.highQuality) convertOptions.ImageResolution = '300';
-        if (options.preserveLayout) convertOptions.PreserveLayout = 'true';
-        if (Array.isArray(options.pageIndices) && options.pageIndices.length > 0) {
-          convertOptions.PageRange = options.pageIndices.map((i) => i).join(',');
-        }
-        if (options.multiSheet) convertOptions.MultiSheet = 'true';
-        if (options.headerFooter) convertOptions.IncludeHeaderFooter = 'true';
-        if (options.dataCleaning) convertOptions.CleanData = 'true';
 
-        const format = options.outputFormat === 'csv' ? 'csv' : 'xlsx';
+        if (safePages.length > 0) {
+          convertOptions.PageRange = safePages.join(',');
+        }
+        if (options.sourcePassword) {
+          convertOptions.Password = options.sourcePassword;
+        }
+
+        if (outputFormat === 'csv') {
+          convertOptions.EnableOcr = options.ocrEnabled ? 'All' : 'Scanned';
+          if (options.ocrLanguage) {
+            convertOptions.OcrLanguage = normalizeOcrLang(options.ocrLanguage);
+          }
+          if (options.highQuality) convertOptions.OcrQuality = 'enhanced';
+        } else {
+          convertOptions.OcrMode = options.ocrEnabled ? 'force' : 'auto';
+          if (options.ocrLanguage) {
+            convertOptions.OcrLanguage = normalizeOcrLang(options.ocrLanguage);
+          }
+          if (options.preserveLayout || options.headerFooter) {
+            convertOptions.IncludeFormatting = 'true';
+          }
+          if (options.multiSheet === true) {
+            convertOptions.SingleSheet = 'false';
+          } else if (options.multiSheet === false) {
+            convertOptions.SingleSheet = 'true';
+          }
+        }
+
         try {
-          const conv = await convertapi.convert(format, convertOptions, 'pdf');
+          const conv = await convertapi.convert(outputFormat, convertOptions, 'pdf');
           const outUrl = extractFirstFileUrl(conv);
           if (outUrl) outputUrls.push(outUrl);
         } catch (excelErr) {
           if (String(excelErr?.message || '').toLowerCase().includes('tables')) {
             return res.status(400).json({
-              error: 'No tables found. PDF must contain structured table data for Excel export.',
+              error: 'No tables found. PDF must contain structured table data for Excel/CSV export.',
             });
           }
           throw excelErr;
         }
       }
 
-      if (outputUrls.length > 1 && !options.merge) {
-        return res.status(200).json({ success: true, downloadUrls: outputUrls });
-      }
-      let finalUrl = outputUrls[0];
-      if (!finalUrl) throw new Error('Excel conversion produced no output.');
-
-      if (options.password) {
-        const enc = await convertapi.convert(
-          'encrypt',
-          { File: finalUrl, UserPassword: options.password, OwnerPassword: options.password },
-          options.outputFormat === 'csv' ? 'csv' : 'xlsx'
-        );
-        finalUrl = extractFirstFileUrl(enc) || finalUrl;
+      if (outputUrls.length === 0) {
+        throw new Error('Excel conversion produced no output.');
       }
 
-      return res.status(200).json({ success: true, downloadUrl: finalUrl });
+      if (options.dataCleaning) {
+        warnings.push('Data cleaning option is not natively supported by ConvertAPI pdf-to-xlsx.');
+      }
+      if (options.watermark) {
+        warnings.push('Text watermark overlay is not supported directly on Excel/CSV files.');
+      }
+      if (options.merge && outputUrls.length > 1) {
+        warnings.push('Multi-workbook Excel merging is not available server-side; returning individual files.');
+      }
+
+      const processedUrls = [];
+      for (const outUrl of outputUrls) {
+        let finalItemUrl = outUrl;
+        if (options.password) {
+          if (outputFormat === 'xlsx') {
+            const protectedRes = await convertapi.convert(
+              'protect',
+              { File: finalItemUrl, EncryptPassword: options.password },
+              'xlsx'
+            );
+            finalItemUrl = extractFirstFileUrl(protectedRes) || finalItemUrl;
+          } else {
+            warnings.push('CSV files are plain text and cannot be password-encrypted.');
+          }
+        }
+        processedUrls.push(finalItemUrl);
+      }
+
+      if (processedUrls.length > 1) {
+        return res.status(200).json({
+          success: true,
+          downloadUrls: processedUrls,
+          downloadUrl: processedUrls[0],
+          ...(warnings.length ? { warnings } : {}),
+        });
+      }
+      return res.status(200).json({
+        success: true,
+        downloadUrl: processedUrls[0],
+        ...(warnings.length ? { warnings } : {}),
+      });
     } else if (action === 'pdf-to-powerpoint') {
       const options = body.options || {};
-      const outputUrls = [];
       const targetFmt = options.outputFormat === 'ppt' ? 'ppt' : 'pptx';
+      const outputUrls = [];
+      const warnings = [];
+      const safePages = normalizePageIndicesToOneBased(options.pageIndices);
 
       for (const url of fileUrls) {
         const convertOptions = { File: url };
@@ -551,76 +883,84 @@ ${text}`;
         }
         if (options.preserveLayout) convertOptions.PreserveLayout = 'true';
         if (options.aspectRatio) convertOptions.SlideSize = options.aspectRatio;
-        if (Array.isArray(options.pageIndices) && options.pageIndices.length > 0) {
-          convertOptions.PageRange = options.pageIndices.map((i) => i).join(',');
+        if (safePages.length > 0) {
+          convertOptions.PageRange = safePages.join(',');
         }
         const conv = await convertapi.convert(targetFmt, convertOptions, 'pdf');
         const outUrl = extractFirstFileUrl(conv);
         if (outUrl) outputUrls.push(outUrl);
       }
 
-      if (options.split && outputUrls.length > 1) {
-        return res.status(200).json({ success: true, downloadUrls: outputUrls });
+      if (outputUrls.length === 0) {
+        throw new Error('PowerPoint conversion produced no output.');
       }
-      let finalUrl = outputUrls[0];
-      if (!finalUrl) throw new Error('PowerPoint conversion produced no output.');
 
-      if (options.watermark || options.compress || options.password) {
+      if (options.merge && outputUrls.length > 1) {
+        warnings.push('Multi-deck PPTX merging is not supported server-side; returning converted file(s).');
+      }
+
+      const needsTransform = Boolean(options.watermark || options.compress || options.password);
+      const transformSingle = async (deckUrl) => {
+        if (!needsTransform) return deckUrl;
         let currentUrl = extractFirstFileUrl(
-          await convertapi.convert('pdf', { File: finalUrl }, targetFmt)
+          await convertapi.convert('pdf', { File: deckUrl }, targetFmt)
         );
-        if (options.watermark && currentUrl) {
-          currentUrl = await applyTextWatermark(convertapi, currentUrl, {
-            text: options.watermark,
-            position: options.watermarkPosition,
-            fontSize: options.watermarkFontSize || 24,
-            opacity: options.watermarkOpacity || 30,
-            rotation: options.watermarkRotation ?? 45,
-            color: options.watermarkColor || '#000000',
-          });
-        }
-        if (options.compress && currentUrl) {
-          try {
-            currentUrl =
-              extractFirstFileUrl(
-                await convertapi.convert('compress', { File: currentUrl }, 'pdf')
-              ) || currentUrl;
-          } catch {
-            // Continue uncompressed if compression fails
-          }
-        }
-        if (options.password && currentUrl) {
-          currentUrl =
-            extractFirstFileUrl(
-              await convertapi.convert(
-                'encrypt',
-                {
-                  File: currentUrl,
-                  UserPassword: options.password,
-                  OwnerPassword: options.password,
-                },
-                'pdf'
-              )
-            ) || currentUrl;
-        }
-        if (currentUrl) {
-          finalUrl =
-            extractFirstFileUrl(
-              await convertapi.convert(
-                targetFmt,
-                {
-                  File: currentUrl,
-                  ...(options.password ? { Password: options.password } : {}),
-                },
-                'pdf'
-              )
-            ) || finalUrl;
-        }
+        if (!currentUrl) return deckUrl;
+
+        currentUrl = await applyPdfPostTransforms(convertapi, currentUrl, {
+          watermark: options.watermark,
+          watermarkPosition: options.watermarkPosition,
+          watermarkFontSize: options.watermarkFontSize || 24,
+          watermarkOpacity: options.watermarkOpacity ?? 30,
+          watermarkRotation: options.watermarkRotation ?? 45,
+          watermarkColor: options.watermarkColor || '#000000',
+          compress: options.compress,
+          password: options.password,
+        });
+
+        const backToDeck = extractFirstFileUrl(
+          await convertapi.convert(
+            targetFmt,
+            {
+              File: currentUrl,
+              ...(options.password ? { Password: options.password } : {}),
+            },
+            'pdf'
+          )
+        );
+        return backToDeck || deckUrl;
+      };
+
+      if (options.split && outputUrls.length > 1) {
+        const transformedUrls = [];
+        for (const u of outputUrls) transformedUrls.push(await transformSingle(u));
+        return res.status(200).json({
+          success: true,
+          downloadUrls: transformedUrls,
+          ...(warnings.length ? { warnings } : {}),
+        });
       }
 
-      return res.status(200).json({ success: true, downloadUrl: finalUrl });
+      const finalUrl = await transformSingle(outputUrls[0]);
+      if (outputUrls.length > 1 && !options.merge) {
+        const rest = [];
+        for (const u of outputUrls.slice(1)) rest.push(await transformSingle(u));
+        return res.status(200).json({
+          success: true,
+          downloadUrls: [finalUrl, ...rest],
+          downloadUrl: finalUrl,
+          ...(warnings.length ? { warnings } : {}),
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        downloadUrl: finalUrl,
+        ...(warnings.length ? { warnings } : {}),
+      });
     } else if (action === 'word-to-pdf' || action === 'excel-to-pdf' || action === 'powerpoint-to-pdf') {
       const options = body.options || {};
+      const warnings = [];
       const fromExt =
         action === 'word-to-pdf'
           ? 'docx'
@@ -688,7 +1028,10 @@ ${text}`;
         throw new Error(`${action} produced no output files.`);
       }
 
-      let finalUrl = convertedUrls[0];
+      if (options.splitByBookmark) {
+        warnings.push('Split-by-bookmark is not natively supported by ConvertAPI.');
+      }
+
       if (options.merge && convertedUrls.length > 1) {
         const mergedPdf = await PDFDocument.create();
         for (const url of convertedUrls) {
@@ -702,72 +1045,32 @@ ${text}`;
           access: 'public',
           contentType: 'application/pdf',
         });
-        finalUrl = blob.url;
-      }
-
-      if (options.splitRange) {
-        const pdfBytes = await fetchUrlBuffer(finalUrl);
-        const pdfDoc = await PDFDocument.load(pdfBytes);
-        const validPages = parsePageNumbers(options.splitRange, pdfDoc.getPageCount());
-        if (validPages.length > 0) {
-          const newDoc = await PDFDocument.create();
-          const copied = await newDoc.copyPages(
-            pdfDoc,
-            validPages.map((p) => p - 1)
-          );
-          copied.forEach((p) => newDoc.addPage(p));
-          const blob = await put(`extracted-${Date.now()}.pdf`, await newDoc.save(), {
-            access: 'public',
-            contentType: 'application/pdf',
-          });
-          finalUrl = blob.url;
-        }
-      }
-
-      if (options.watermark) {
-        finalUrl = await applyTextWatermark(convertapi, finalUrl, {
-          text: options.watermark,
-          position: options.watermarkPosition,
-          fontSize: options.watermarkFontSize || 24,
-          opacity: options.watermarkOpacity || 30,
-          rotation: options.watermarkRotation ?? 45,
-          color: options.watermarkColor || '#000000',
+        const finalUrl = await applyPdfPostTransforms(convertapi, blob.url, options);
+        return res.status(200).json({
+          success: true,
+          downloadUrl: finalUrl,
+          ...(warnings.length ? { warnings } : {}),
         });
       }
 
-      if (options.compress) {
-        try {
-          finalUrl =
-            extractFirstFileUrl(
-              await convertapi.convert('compress', { File: finalUrl }, 'pdf')
-            ) || finalUrl;
-        } catch {
-          // Keep uncompressed PDF if compression fails
-        }
+      const finalUrls = [];
+      for (const itemUrl of convertedUrls) {
+        finalUrls.push(await applyPdfPostTransforms(convertapi, itemUrl, options));
       }
 
-      if (options.password) {
-        const perms = [];
-        if (options.permissions?.print) perms.push('Print');
-        if (options.permissions?.highPrint) perms.push('HighQualityPrint');
-        if (options.permissions?.copy) perms.push('Copy');
-        if (options.permissions?.modify) perms.push('Modify');
-
-        const encOpts = {
-          File: finalUrl,
-          UserPassword: options.password,
-          OwnerPassword: options.password,
-        };
-        if (perms.length > 0) encOpts.Permissions = perms.join(',');
-        finalUrl =
-          extractFirstFileUrl(await convertapi.convert('encrypt', encOpts, 'pdf')) ||
-          finalUrl;
+      if (finalUrls.length > 1) {
+        return res.status(200).json({
+          success: true,
+          downloadUrls: finalUrls,
+          downloadUrl: finalUrls[0],
+          ...(warnings.length ? { warnings } : {}),
+        });
       }
-
-      if (convertedUrls.length > 1 && !options.merge) {
-        return res.status(200).json({ success: true, downloadUrls: convertedUrls });
-      }
-      return res.status(200).json({ success: true, downloadUrl: finalUrl });
+      return res.status(200).json({
+        success: true,
+        downloadUrl: finalUrls[0],
+        ...(warnings.length ? { warnings } : {}),
+      });
     } else if (action === 'pdf-to-image') {
       const options = body.options || {};
       const perFilePages = Array.isArray(body.pageIndices) ? body.pageIndices : [];
@@ -833,15 +1136,23 @@ ${text}`;
         'pdf'
       );
     } else if (action === 'compress-pdf') {
-      // Uses quality, removeMetadata, and pageRange sent by compress-pdf.jsx
       const rawQuality = Number(body.quality);
       const imageQuality = Number.isFinite(rawQuality)
         ? Math.min(100, Math.max(10, Math.round(rawQuality)))
         : 60;
-      const imageResolution =
-        imageQuality < 30 ? 72 : imageQuality < 60 ? 110 : 150;
+      const imageResolution = imageQuality < 30 ? 72 : imageQuality < 60 ? 110 : 150;
       const removeMetadata = body.removeMetadata !== false;
       const pageRangeInput = typeof body.pageRange === 'string' ? body.pageRange.trim() : '';
+      const colorMode = String(body.colorMode || 'color').toLowerCase();
+      const pdfBgColor = String(body.pdfBgColor || '#ffffff').trim().toLowerCase();
+      const warnings = [];
+
+      if (colorMode === 'grayscale') {
+        warnings.push('ConvertAPI pdf/to/compress does not convert color PDFs to grayscale.');
+      }
+      if (pdfBgColor && pdfBgColor !== '#ffffff' && pdfBgColor !== '#fff') {
+        warnings.push('Custom PDF background recoloring is not applied during server compression to avoid obscuring dark text.');
+      }
 
       let sourceForCompress = primaryFileUrl;
 
@@ -886,6 +1197,7 @@ ${text}`;
         success: true,
         downloadUrl,
         compressedSize: extractFirstFileSize(conv),
+        ...(warnings.length ? { warnings } : {}),
       });
     } else if (action === 'repair-pdf') {
       const options = body.options || {};
@@ -933,8 +1245,8 @@ ${text}`;
         }
       }
 
-      // Tier 2: ConvertAPI structural repair
-      if (!recoveredBytes || recoveryLevel === 'balanced') {
+      // Tier 2: ConvertAPI structural repair (skipped on 'deep' to avoid wasted call)
+      if ((!recoveredBytes && recoveryLevel !== 'deep') || recoveryLevel === 'balanced') {
         recoveryTier = 'Tier 2';
         try {
           const repairRes = await convertapi.convert('repair', { File: primaryFileUrl }, 'pdf');
@@ -974,9 +1286,7 @@ ${text}`;
           }
           recoveredBytes = await newDoc.save();
         } catch {
-          return res
-            .status(500)
-            .json({ error: 'PDF could not be recovered by any tier.' });
+          return res.status(500).json({ error: 'PDF could not be recovered by any tier.' });
         }
       }
 
@@ -988,15 +1298,15 @@ ${text}`;
           const extractedText = txtUrl ? await (await fetch(txtUrl)).text() : '';
           if (extractedText.trim()) {
             const prompt = `Analyze the following document and suggest clean Title, Author, and Keywords in strict JSON ONLY: {"title": "", "author": "", "keywords": [""]}. No markdown.\n\nContent:\n${extractedText.slice(0, 3000)}`;
-            const aiText = await callGroqChat(prompt, { temperature: 0.2 });
+            const aiText = await callGroqChat(prompt, {
+              temperature: 0.2,
+              maxCompletionTokens: 1024,
+              reasoningEffort: 'low',
+            });
             const meta = parseJsonLoose(aiText);
             const pdfDoc = await PDFDocument.load(recoveredBytes);
-            if (typeof meta.title === 'string' && meta.title.trim()) {
-              pdfDoc.setTitle(meta.title.trim());
-            }
-            if (typeof meta.author === 'string' && meta.author.trim()) {
-              pdfDoc.setAuthor(meta.author.trim());
-            }
+            if (typeof meta.title === 'string' && meta.title.trim()) pdfDoc.setTitle(meta.title.trim());
+            if (typeof meta.author === 'string' && meta.author.trim()) pdfDoc.setAuthor(meta.author.trim());
             if (Array.isArray(meta.keywords)) {
               pdfDoc.setKeywords(meta.keywords.filter((k) => typeof k === 'string'));
             }
@@ -1007,7 +1317,7 @@ ${text}`;
         }
       }
 
-      // Upload recovered bytes ONCE and chain transforms strictly through workingBlobUrl
+      // Upload recovered bytes once and chain transforms strictly via workingBlobUrl
       const tmpBlob = await put(`temp-repaired-${Date.now()}.pdf`, recoveredBytes, {
         access: 'public',
         contentType: 'application/pdf',
@@ -1030,7 +1340,7 @@ ${text}`;
           workingBlobUrl = await applyTextWatermark(convertapi, workingBlobUrl, {
             text: applyTransform.watermark.text || 'CONFIDENTIAL',
             fontSize: applyTransform.watermark.fontSize || 60,
-            opacity: applyTransform.watermark.opacity || 30,
+            opacity: applyTransform.watermark.opacity ?? 30,
             rotation: applyTransform.watermark.rotation ?? -45,
             color: applyTransform.watermark.color || '#ff0000',
           });
@@ -1073,24 +1383,26 @@ ${text}`;
           recoveryTier,
           recoveryScore: calculateRecoveryScore(damageReport, recoveryTier),
           damageReport,
-          appliedTransforms: Object.keys(applyTransform).filter((k) =>
-            Boolean(applyTransform[k])
-          ),
+          appliedTransforms: Object.keys(applyTransform).filter((k) => Boolean(applyTransform[k])),
           aiCleanupApplied: aiCleanup,
           timestamp: new Date().toISOString(),
         };
       }
       return res.status(200).json(responseData);
     } else if (action === 'pdf-to-markdown') {
-      if (!process.env.GROQ_API_KEY) {
-        return res.status(503).json({ error: 'GROQ_API_KEY is missing on the server.' });
-      }
       const options = body.options || {};
+      const useLlm = options.llmEnabled !== false;
       let combinedText = '';
+
       for (const url of fileUrls) {
-        const convertOptions = { File: url };
-        if (options.pageRange) convertOptions.PageRange = String(options.pageRange).trim();
-        convertOptions.OcrMode = options.ocrEnabled ? 'force' : 'auto';
+        const convertOptions = {
+          File: url,
+          OcrMode: options.ocrEnabled ? 'force' : 'auto',
+          ...(options.pageRange ? { PageRange: String(options.pageRange).trim() } : {}),
+          ...(options.removeNoise
+            ? { RemoveHeadersFooters: 'true' }
+            : { IncludeFormatting: 'true' }),
+        };
         const txtRes = await convertapi.convert('txt', convertOptions, 'pdf');
         const txtUrl = extractFirstFileUrl(txtRes);
         if (txtUrl) combinedText += `${await (await fetch(txtUrl)).text()}\n\n`;
@@ -1100,17 +1412,38 @@ ${text}`;
         return res.status(400).json({ error: 'Could not extract text from the PDF.' });
       }
 
+      if (!useLlm) {
+        return res.status(200).json({
+          success: true,
+          markdown: rawTextToBasicMarkdown(combinedText, options),
+        });
+      }
+
+      if (!process.env.GROQ_API_KEY) {
+        return res.status(503).json({ error: 'GROQ_API_KEY is missing on the server.' });
+      }
+
       let prompt = `Convert the following PDF text into clean, structured Markdown (.md).\n\nRules:\n`;
       if (options.includeHeadings) prompt += `- Preserve headings (H1-H6).\n`;
       if (options.includeLists) prompt += `- Format lists as bullets (-) or numbered lists.\n`;
       if (options.includeTables) prompt += `- Format tables as GFM pipe tables.\n`;
       if (options.includeCodeBlocks) prompt += `- Wrap code snippets in triple backticks.\n`;
       if (options.includeBlockquotes) prompt += `- Convert quotes to > blockquotes.\n`;
-      if (options.includeImages) prompt += `- Keep image placeholders as ![alt text](image_url).\n`;
+      if (options.includeImages) {
+        const dpiNote = options.imageQuality
+          ? ` (target reference: ${options.imageQuality} DPI)`
+          : '';
+        prompt += `- Note image placeholders as ![alt text](image_url)${dpiNote}.\n`;
+      }
       if (options.removeNoise) prompt += `- Remove page numbers, headers, footers, and separators.\n`;
+      prompt += `- Use AI intelligence to keep reading order and structure accurate.\n`;
       prompt += `\nDocument Text:\n${combinedText}`;
 
-      const markdown = await callGroqChat(prompt, { temperature: 0.2 });
+      const markdown = await callGroqChat(prompt, {
+        temperature: 0.2,
+        maxCompletionTokens: 6144,
+        reasoningEffort: 'low',
+      });
       return res.status(200).json({ success: true, markdown });
     } else if (action === 'ocr-pdf') {
       const format = String(body.format || 'txt').toLowerCase();
@@ -1124,6 +1457,18 @@ ${text}`;
         result = await convertapi.convert(
           'ocr',
           { File: primaryFileUrl, OcrMode: 'always', OutputType: 'pdf' },
+          'pdf'
+        );
+      } else if (format === 'xlsx') {
+        result = await convertapi.convert(
+          'xlsx',
+          { File: primaryFileUrl, OcrMode: 'force' },
+          'pdf'
+        );
+      } else if (format === 'docx') {
+        result = await convertapi.convert(
+          'docx',
+          { File: primaryFileUrl, Ocr: 'true' },
           'pdf'
         );
       } else {
@@ -1183,28 +1528,10 @@ ${text}`;
       let finalUrl = extractFirstFileUrl(result);
       if (!finalUrl) throw new Error('HTML-to-PDF produced no output.');
 
-      if (options.watermark) {
-        finalUrl = await applyTextWatermark(convertapi, finalUrl, {
-          text: options.watermark,
-          fontSize: 24,
-          opacity: 30,
-          rotation: 45,
-        });
-      }
-      if (options.password) {
-        finalUrl =
-          extractFirstFileUrl(
-            await convertapi.convert(
-              'encrypt',
-              {
-                File: finalUrl,
-                UserPassword: options.password,
-                OwnerPassword: options.password,
-              },
-              'pdf'
-            )
-          ) || finalUrl;
-      }
+      finalUrl = await applyPdfPostTransforms(convertapi, finalUrl, {
+        watermark: options.watermark,
+        password: options.password,
+      });
       return res.status(200).json({ success: true, downloadUrl: finalUrl });
     } else if (action === 'protect-pdf') {
       if (!password) return res.status(400).json({ error: 'Password is required.' });
@@ -1276,7 +1603,6 @@ ${text}`;
       }
       const options = body.options || {};
 
-      // Dedicated compare handler with real diff stats
       if (action === 'ai-compare') {
         const fileUrl2 = isValidHttpUrl(body.fileUrl2) ? body.fileUrl2 : fileUrls[1];
         if (!primaryFileUrl || !fileUrl2) {
@@ -1310,7 +1636,11 @@ ${text}`;
         if (options.ignoreImages) prompt += 'Ignore images. ';
         prompt += `\n\nDocument 1 (Original):\n${text1}\n\nDocument 2 (Modified):\n${text2}`;
 
-        const report = await callGroqChat(prompt, { temperature: 0.2 });
+        const report = await callGroqChat(prompt, {
+          temperature: 0.2,
+          maxCompletionTokens: 4096,
+          reasoningEffort: 'low',
+        });
         return res.status(200).json({
           success: true,
           textResult: report,
@@ -1320,13 +1650,15 @@ ${text}`;
         });
       }
 
-      // Extract text for single/multi-file AI actions
       let combinedText = '';
       for (const url of fileUrls) {
         const txtOpts = {
           File: url,
           OcrMode: options.ocrEnabled ? 'force' : 'auto',
           ...(options.pageRange ? { PageRange: String(options.pageRange).trim() } : {}),
+          ...(options.noiseReduction || options.clean
+            ? { RemoveHeadersFooters: 'true' }
+            : {}),
         };
         const txtRes = await convertapi.convert('txt', txtOpts, 'pdf');
         const txtUrl = extractFirstFileUrl(txtRes);
@@ -1362,13 +1694,14 @@ ${text}`;
           options.highlight ? ' Highlight important sentences with **bold**.' : '',
           options.keywords ? ' Extract top 5-10 keywords.' : '',
           options.actionItems ? ' List action items separately.' : '',
-          options.citation ? ' Reference page/section clues where available.' : '',
+          options.citation ? ' Include page/section references where available.' : '',
+          options.confidence ? ' Briefly note any missing context or uncertainty.' : '',
           options.noiseReduction ? ' Ignore headers, footers, and page numbers.' : '',
         ].join('');
 
         textResult = await callGroqChat(
           `Summarize the following document as ${lengthPrompt}, using ${typePrompt}${extras}\n\nDocument:\n${combinedText}`,
-          { temperature: 0.4 }
+          { temperature: 0.4, maxCompletionTokens: 4096, reasoningEffort: 'low' }
         );
       } else if (action === 'translate-pdf') {
         const targetLang = options.targetLanguage || 'English';
@@ -1378,16 +1711,26 @@ ${text}`;
           ? ` Use this glossary for specific terms: ${options.glossary}.`
           : '';
 
-        textResult = await callGroqChat(
-          `Translate the following document from ${sourceLang} to ${targetLang} in a ${tone} tone.${glossary}\n\nDocument:\n${combinedText}`,
-          { temperature: 0.3 }
-        );
+        const chunks = splitTextIntoChunks(combinedText, 4000);
+        const translatedParts = [];
+        for (const chunk of chunks) {
+          const part = await callGroqChat(
+            `Translate the following text from ${sourceLang} to ${targetLang} in a ${tone} tone.${glossary}\nReturn ONLY the translated text.\n\nText:\n${chunk}`,
+            { temperature: 0.3, reasoningEffort: 'low', maxCompletionTokens: 4096 }
+          );
+          translatedParts.push(part);
+        }
+        textResult = translatedParts.join('\n\n');
       } else if (action === 'pdf-to-enterprise-md') {
         let prompt = `Convert the following raw PDF text into clean structured Markdown (.md).\n1. Use proper headings (# H1, ## H2).\n2. Format lists properly.\n3. Wrap code snippets in triple backticks.\n`;
         if (options.tables) prompt += `4. Reconstruct tables using GFM pipe syntax.\n`;
         if (options.clean) prompt += `5. Remove page numbers, footers, and headers.\n`;
         prompt += `\nRaw Text:\n${combinedText}`;
-        textResult = await callGroqChat(prompt, { temperature: 0.2 });
+        textResult = await callGroqChat(prompt, {
+          temperature: 0.2,
+          maxCompletionTokens: 6144,
+          reasoningEffort: 'low',
+        });
       } else if (action === 'ai-doc-chat') {
         const question = String(body.question || '').trim();
         if (!question) {
@@ -1396,7 +1739,7 @@ ${text}`;
         const replyLang = options.language ? ` Answer in ${options.language}.` : '';
         textResult = await callGroqChat(
           `Answer the question strictly using the document below.${replyLang}\nQuestion: ${question}\n\nDocument:\n${combinedText}`,
-          { temperature: 0.3 }
+          { temperature: 0.3, maxCompletionTokens: 2048, reasoningEffort: 'low' }
         );
       }
 
@@ -1405,15 +1748,21 @@ ${text}`;
         try {
           const senti = await callGroqChat(
             `Analyze sentiment of this text and reply with exactly one word (positive, negative, or neutral):\n${textResult.slice(0, 4000)}`,
-            { temperature: 0 }
+            { temperature: 0, maxCompletionTokens: 256, reasoningEffort: 'low' }
           );
           const word = senti.trim().toLowerCase();
-          meta.sentiment = ['positive', 'negative', 'neutral'].includes(word)
-            ? word
-            : 'neutral';
+          meta.sentiment = ['positive', 'negative', 'neutral'].includes(word) ? word : 'neutral';
         } catch {
           meta.sentiment = 'neutral';
         }
+      }
+      if (options.confidence) {
+        const estimated = await estimateConfidenceScore(
+          combinedText,
+          textResult,
+          action === 'translate-pdf' ? 'translation' : 'summary'
+        );
+        if (estimated !== null) meta.confidence = estimated;
       }
 
       return res.status(200).json({
