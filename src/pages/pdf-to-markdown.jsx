@@ -4,14 +4,36 @@ import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { upload } from '@vercel/blob/client';
 import {
-  UploadCloud, X, ArrowRight, Settings, Trash2, Plus,
-  Sun, Moon, History, Download, Copy, CheckCircle2, 
-  FileCode, Image as ImageIcon, Table, Code, List,
-  Type, Eye, Layout, SlidersHorizontal, Loader2,
-  ChevronDown, ChevronUp, Layers, FileText, Sparkles
+  UploadCloud,
+  X,
+  ArrowRight,
+  Trash2,
+  Plus,
+  Sun,
+  Moon,
+  History,
+  Download,
+  Copy,
+  CheckCircle2,
+  FileCode,
+  Image as ImageIcon,
+  Table,
+  Code,
+  List,
+  Type,
+  Eye,
+  SlidersHorizontal,
+  Loader2,
+  ChevronDown,
+  ChevronUp,
+  Layers,
+  FileText,
+  Sparkles,
 } from 'lucide-react';
 
-const ACCEPTED_FORMATS = '.pdf';
+const ACCEPTED_FORMATS = '.pdf,application/pdf';
+const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
+const STORAGE_KEY = 'masterpdf_md_history';
 
 const translations = {
   en: {
@@ -39,6 +61,7 @@ const translations = {
     exportHtml: 'Download .html',
     exportDocx: 'Export Word (.docx)',
     copyMarkdown: 'Copy Markdown',
+    copied: 'Copied!',
     livePreview: 'Live Preview',
     conversionHistory: 'History',
     clearHistory: 'Clear History',
@@ -46,7 +69,7 @@ const translations = {
     error: 'Something went wrong.',
     noFiles: 'Please add at least one PDF.',
     invalidType: 'Invalid file type. Only PDF allowed.',
-    tooLarge: 'File too large. Max 100 MB.'
+    tooLarge: 'File too large. Max 100 MB.',
   },
   hi: {
     title: 'PDF से Markdown कन्वर्टर',
@@ -73,6 +96,7 @@ const translations = {
     exportHtml: '.html डाउनलोड करें',
     exportDocx: 'Word निर्यात (.docx)',
     copyMarkdown: 'Markdown कॉपी करें',
+    copied: 'कॉपी हो गया!',
     livePreview: 'लाइव प्रीव्यू',
     conversionHistory: 'इतिहास',
     clearHistory: 'इतिहास साफ़ करें',
@@ -80,9 +104,34 @@ const translations = {
     error: 'कुछ गड़बड़ हुई।',
     noFiles: 'कृपया कम से कम एक PDF जोड़ें।',
     invalidType: 'अमान्य फ़ाइल प्रकार। केवल PDF की अनुमति है।',
-    tooLarge: 'फ़ाइल बहुत बड़ी है। अधिकतम 100 MB।'
-  }
+    tooLarge: 'फ़ाइल बहुत बड़ी है। अधिकतम 100 MB।',
+  },
 };
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function getSafeBaseName(fileName = 'converted') {
+  const base = String(fileName).replace(/\.pdf$/i, '');
+  const cleaned = base.replace(/\s+/g, '_').replace(/[^a-zA-Z0-9._-]/g, '');
+  return cleaned || 'converted';
+}
+
+function escapeHtml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 export default function PdfToMarkdown() {
   const [files, setFiles] = useState([]);
@@ -94,6 +143,7 @@ export default function PdfToMarkdown() {
   const [darkMode, setDarkMode] = useState(false);
   const [lang, setLang] = useState('en');
   const [history, setHistory] = useState([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [toast, setToast] = useState(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -108,220 +158,333 @@ export default function PdfToMarkdown() {
     removeNoise: true,
     ocrEnabled: false,
     llmEnabled: true,
-    imageQuality: 150
+    imageQuality: 150,
   });
 
   const fileInputRef = useRef(null);
-  const t = translations[lang];
+  const progressTimerRef = useRef(null);
+  const toastTimerRef = useRef(null);
+  const t = translations[lang] || translations.en;
 
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3000);
   };
 
-  // History
   useEffect(() => {
-    const saved = localStorage.getItem('masterpdf_md_history');
-    if (saved) setHistory(JSON.parse(saved));
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setHistory(parsed);
+      }
+    } catch {
+      // Ignore malformed storage
+    } finally {
+      setHistoryLoaded(true);
+    }
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('masterpdf_md_history', JSON.stringify(history));
-  }, [history]);
+    if (!historyLoaded) return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [history, historyLoaded]);
 
-  // File handling
+  useEffect(() => {
+    return () => {
+      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const validateFile = (file) => {
-    if (file.type !== 'application/pdf') {
+    const isPdf =
+      file.type === 'application/pdf' ||
+      file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
       showToast(t.invalidType, 'error');
       return false;
     }
-    if (file.size > 100 * 1024 * 1024) {
+    if (file.size > MAX_FILE_SIZE_BYTES) {
       showToast(t.tooLarge, 'error');
       return false;
     }
     return true;
   };
 
-  const addFiles = (newFiles) => {
-    const valid = newFiles.filter(validateFile);
-    if (valid.length) {
-      setFiles(prev => [...prev, ...valid]);
+  const addFiles = (incomingFiles) => {
+    const valid = Array.from(incomingFiles || []).filter(validateFile);
+    if (valid.length > 0) {
+      setFiles((prev) => [...prev, ...valid]);
       setMarkdown('');
+      setShowPreview(false);
     }
   };
 
   const handleFileChange = (e) => {
-    addFiles(Array.from(e.target.files));
+    addFiles(e.target.files);
     e.target.value = '';
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
-    addFiles(Array.from(e.dataTransfer.files));
+    e.stopPropagation();
+    addFiles(e.dataTransfer?.files);
   };
 
   const removeFile = (index) => {
-    setFiles(prev => prev.filter((_, i) => i !== index));
+    setFiles((prev) => prev.filter((_, i) => i !== index));
+    setMarkdown('');
   };
 
   const clearAll = () => {
     setFiles([]);
     setMarkdown('');
+    setShowPreview(false);
   };
 
-  // Conversion
+  const startProgress = () => {
+    if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+    setProgress(5);
+    progressTimerRef.current = setInterval(() => {
+      setProgress((prev) => (prev >= 90 ? prev : prev + 5));
+    }, 220);
+  };
+
+  const stopProgress = () => {
+    if (progressTimerRef.current) {
+      clearInterval(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+  };
+
   const processFiles = async () => {
-    if (files.length === 0) return showToast(t.noFiles, 'error');
+    if (files.length === 0) {
+      showToast(t.noFiles, 'error');
+      return;
+    }
+
     setIsProcessing(true);
-    setProgress(0);
     setMarkdown('');
+    startProgress();
 
     try {
-      const progressInterval = setInterval(() => {
-        setProgress(prev => {
-          if (prev >= 90) {
-            clearInterval(progressInterval);
-            return prev;
-          }
-          return prev + 5;
-        });
-      }, 200);
-
       const uploadedUrls = [];
       for (const file of files) {
-        const blob = await upload(file.name, file, { access: 'public', handleUploadUrl: '/api/upload' });
+        const blob = await upload(file.name, file, {
+          access: 'public',
+          handleUploadUrl: '/api/upload',
+        });
         uploadedUrls.push(blob.url);
       }
-
-      const body = {
-        action: 'pdf-to-markdown',
-        fileUrls: uploadedUrls,
-        options: {
-          pageRange: options.pageRange,
-          includeHeadings: options.includeHeadings,
-          includeLists: options.includeLists,
-          includeTables: options.includeTables,
-          includeCodeBlocks: options.includeCodeBlocks,
-          includeImages: options.includeImages,
-          includeBlockquotes: options.includeBlockquotes,
-          removeNoise: options.removeNoise,
-          ocrEnabled: options.ocrEnabled,
-          llmEnabled: options.llmEnabled,
-          imageQuality: options.imageQuality
-        }
-      };
 
       const response = await fetch('/api/master-convert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify({
+          action: 'pdf-to-markdown',
+          fileUrls: uploadedUrls,
+          options: {
+            ...options,
+            imageQuality: Number(options.imageQuality) || 150,
+          },
+        }),
       });
 
       const data = await response.json();
 
-      if (response.ok && data.markdown) {
+      if (response.ok && data?.markdown) {
         setMarkdown(data.markdown);
-
         const newEntry = {
           time: new Date().toLocaleString(),
-          files: files.map(f => f.name)
+          files: files.map((f) => f.name),
         };
-        setHistory(prev => [newEntry, ...prev].slice(0, 10));
+        setHistory((prev) => [newEntry, ...prev].slice(0, 10));
         showToast(t.success, 'success');
       } else {
-        throw new Error(data.error || 'Conversion failed');
+        throw new Error(data?.error || 'Conversion failed');
       }
-
-      clearInterval(progressInterval);
-      setProgress(100);
     } catch (error) {
       console.error(error);
-      showToast(t.error, 'error');
+      showToast(error?.message || t.error, 'error');
     } finally {
+      stopProgress();
+      setProgress(100);
       setIsProcessing(false);
       setTimeout(() => setProgress(0), 500);
     }
   };
 
-  // Copy markdown
-  const copyMarkdown = () => {
+  const baseName = getSafeBaseName(files[0]?.name || 'converted');
+
+  const copyMarkdown = async () => {
     if (!markdown) return;
-    navigator.clipboard.writeText(markdown);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      showToast('Copy failed. Please copy manually.', 'error');
+    }
   };
 
-  // Download .md
   const downloadMarkdown = () => {
     if (!markdown) return;
     const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'converted.md';
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `${baseName}.md`);
   };
 
-  // Download .html
   const downloadHtml = async () => {
     if (!markdown) return;
-    const { marked } = await import('marked');
-    const html = marked.parse(markdown);
-    const fullHtml = `<!DOCTYPE html><html><head><title>Converted Markdown</title></head><body>${html}</body></html>`;
-    const blob = new Blob([fullHtml], { type: 'text/html' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'converted.html';
-    link.click();
-    URL.revokeObjectURL(url);
+    try {
+      const { marked } = await import('marked');
+      const html = marked.parse(markdown);
+      const fullHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><title>${escapeHtml(
+        baseName
+      )}</title></head><body>${html}</body></html>`;
+      const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+      downloadBlob(blob, `${baseName}.html`);
+    } catch {
+      showToast('Failed to export HTML.', 'error');
+    }
   };
 
-  // Export .docx
   const exportDocx = async () => {
     if (!markdown) return;
-    const { Document, Packer, Paragraph, HeadingLevel } = await import('docx');
-    const lines = markdown.split('\n');
-    const doc = new Document({
-      sections: [{
-        children: lines.map(line => {
-          if (line.startsWith('### ')) return new Paragraph({ text: line.slice(4), heading: HeadingLevel.HEADING_3 });
-          if (line.startsWith('## ')) return new Paragraph({ text: line.slice(3), heading: HeadingLevel.HEADING_2 });
-          if (line.startsWith('# ')) return new Paragraph({ text: line.slice(2), heading: HeadingLevel.HEADING_1 });
-          return new Paragraph({ text: line });
-        })
-      }]
-    });
-    const blob = await Packer.toBlob(doc);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'converted.docx';
-    link.click();
-    URL.revokeObjectURL(url);
+    try {
+      const { Document, Packer, Paragraph, HeadingLevel } = await import('docx');
+      const lines = markdown.split('\n');
+      const doc = new Document({
+        sections: [
+          {
+            children: lines.map((line) => {
+              if (line.startsWith('### ')) {
+                return new Paragraph({ text: line.slice(4), heading: HeadingLevel.HEADING_3 });
+              }
+              if (line.startsWith('## ')) {
+                return new Paragraph({ text: line.slice(3), heading: HeadingLevel.HEADING_2 });
+              }
+              if (line.startsWith('# ')) {
+                return new Paragraph({ text: line.slice(2), heading: HeadingLevel.HEADING_1 });
+              }
+              return new Paragraph({ text: line });
+            }),
+          },
+        ],
+      });
+      const blob = await Packer.toBlob(doc);
+      downloadBlob(blob, `${baseName}.docx`);
+    } catch {
+      showToast('Failed to export DOCX.', 'error');
+    }
   };
 
-  // Live preview render
   const renderPreview = () => {
     if (!markdown) return null;
-    // Simple markdown renderer (avoid heavy lib, just basic)
     const lines = markdown.split('\n');
-    return lines.map((line, i) => {
-      if (line.startsWith('### ')) return <h3 key={i} className="text-lg font-bold">{line.slice(4)}</h3>;
-      if (line.startsWith('## ')) return <h2 key={i} className="text-xl font-bold">{line.slice(3)}</h2>;
-      if (line.startsWith('# ')) return <h1 key={i} className="text-2xl font-bold">{line.slice(2)}</h1>;
-      if (line.startsWith('- ')) return <li key={i} className="ml-4">{line.slice(2)}</li>;
-      if (line.trim() === '') return <div key={i} className="h-2"></div>;
-      return <p key={i}>{line}</p>;
+    const nodes = [];
+    let codeBuf = [];
+    let inCode = false;
+
+    lines.forEach((line, i) => {
+      if (line.trim().startsWith('```')) {
+        if (inCode) {
+          nodes.push(
+            <pre
+              key={`code-${i}`}
+              className="bg-gray-900 text-gray-100 p-3 rounded-lg text-xs overflow-x-auto my-2"
+            >
+              <code>{codeBuf.join('\n')}</code>
+            </pre>
+          );
+          codeBuf = [];
+          inCode = false;
+        } else {
+          inCode = true;
+        }
+        return;
+      }
+
+      if (inCode) {
+        codeBuf.push(line);
+        return;
+      }
+
+      if (line.startsWith('### ')) {
+        nodes.push(
+          <h3 key={i} className="text-lg font-bold mt-3 mb-1">
+            {line.slice(4)}
+          </h3>
+        );
+      } else if (line.startsWith('## ')) {
+        nodes.push(
+          <h2 key={i} className="text-xl font-bold mt-4 mb-1">
+            {line.slice(3)}
+          </h2>
+        );
+      } else if (line.startsWith('# ')) {
+        nodes.push(
+          <h1 key={i} className="text-2xl font-bold mt-4 mb-2">
+            {line.slice(2)}
+          </h1>
+        );
+      } else if (line.startsWith('> ')) {
+        nodes.push(
+          <blockquote
+            key={i}
+            className="border-l-4 border-gray-300 pl-3 italic opacity-85 my-2"
+          >
+            {line.slice(2)}
+          </blockquote>
+        );
+      } else if (/^[-*+]\s+/.test(line)) {
+        nodes.push(
+          <li key={i} className="ml-5 list-disc">
+            {line.replace(/^[-*+]\s+/, '')}
+          </li>
+        );
+      } else if (line.trim() === '') {
+        nodes.push(<div key={i} className="h-2" />);
+      } else {
+        nodes.push(
+          <p key={i} className="my-1">
+            {line}
+          </p>
+        );
+      }
     });
+
+    if (inCode && codeBuf.length > 0) {
+      nodes.push(
+        <pre
+          key="code-tail"
+          className="bg-gray-900 text-gray-100 p-3 rounded-lg text-xs overflow-x-auto my-2"
+        >
+          <code>{codeBuf.join('\n')}</code>
+        </pre>
+      );
+    }
+
+    return nodes;
   };
 
   return (
-    <div className={`min-h-screen flex flex-col font-sans ${darkMode ? 'dark' : ''} ${darkMode ? 'bg-gray-900 text-white' : 'bg-[#F5F5F7] text-gray-900'}`}>
+    <div
+      className={`min-h-screen flex flex-col font-sans ${
+        darkMode ? 'dark bg-gray-900 text-white' : 'bg-[#F5F5F7] text-gray-900'
+      }`}
+    >
       <Head>
         <title>{t.title} | MasterPdf</title>
-        <meta name="description" content="Convert PDF to Markdown online with AI. Preserve headings, tables, lists, images, and more." />
+        <meta
+          name="description"
+          content="Convert PDF to Markdown online with AI. Preserve headings, tables, lists, images, and more."
+        />
       </Head>
 
       <Navbar />
@@ -332,9 +495,21 @@ export default function PdfToMarkdown() {
           <p className="text-base sm:text-lg opacity-80">{t.desc}</p>
         </div>
 
-        <div className="flex justify-end mb-4 gap-2">
-          <button onClick={() => setDarkMode(!darkMode)} className="p-2 rounded-full bg-white dark:bg-gray-800 shadow">{darkMode ? <Sun size={20} /> : <Moon size={20} />}</button>
-          <select value={lang} onChange={(e) => setLang(e.target.value)} className="p-2 rounded-lg border bg-white dark:bg-gray-800">
+        <div className="flex justify-end w-full max-w-7xl mx-auto mb-4 gap-2">
+          <button
+            type="button"
+            onClick={() => setDarkMode((prev) => !prev)}
+            aria-label="Toggle dark mode"
+            className="p-2 rounded-full bg-white dark:bg-gray-800 shadow cursor-pointer"
+          >
+            {darkMode ? <Sun size={20} /> : <Moon size={20} />}
+          </button>
+          <select
+            value={lang}
+            onChange={(e) => setLang(e.target.value)}
+            aria-label="Language"
+            className="p-2 rounded-lg border bg-white dark:bg-gray-800"
+          >
             <option value="en">English</option>
             <option value="hi">हिन्दी</option>
           </select>
@@ -342,118 +517,249 @@ export default function PdfToMarkdown() {
 
         <div className="flex flex-col md:flex-row gap-6 w-full max-w-7xl mx-auto">
           {/* Sidebar */}
-          <div className={`md:w-72 w-full p-4 rounded-2xl border shadow-sm ${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
-            <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><SlidersHorizontal size={18} /> {t.options}</h3>
+          <aside
+            className={`md:w-72 w-full p-4 rounded-2xl border shadow-sm self-start ${
+              darkMode
+                ? 'bg-gray-800 border-gray-700'
+                : 'bg-white border-gray-200'
+            }`}
+          >
+            <h2 className="text-lg font-bold mb-4 flex items-center gap-2">
+              <SlidersHorizontal size={18} /> {t.options}
+            </h2>
 
             <div className="space-y-4">
-              {/* Basic options */}
               <div>
                 <label className="block text-sm font-medium mb-1">{t.pageRange}</label>
-                <input type="text" value={options.pageRange} onChange={(e) => setOptions({ ...options, pageRange: e.target.value })} placeholder="1-5, 8" className="w-full p-2 border rounded bg-white dark:bg-gray-900" />
+                <input
+                  type="text"
+                  value={options.pageRange}
+                  onChange={(e) =>
+                    setOptions({ ...options, pageRange: e.target.value })
+                  }
+                  placeholder="1-5, 8"
+                  className="w-full p-2 border rounded bg-white dark:bg-gray-900"
+                />
               </div>
 
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={options.includeHeadings} onChange={(e) => setOptions({ ...options, includeHeadings: e.target.checked })} />
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={options.includeHeadings}
+                  onChange={(e) =>
+                    setOptions({ ...options, includeHeadings: e.target.checked })
+                  }
+                />
                 <Type size={14} /> {t.includeHeadings}
               </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={options.includeLists} onChange={(e) => setOptions({ ...options, includeLists: e.target.checked })} />
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={options.includeLists}
+                  onChange={(e) =>
+                    setOptions({ ...options, includeLists: e.target.checked })
+                  }
+                />
                 <List size={14} /> {t.includeLists}
               </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={options.includeTables} onChange={(e) => setOptions({ ...options, includeTables: e.target.checked })} />
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={options.includeTables}
+                  onChange={(e) =>
+                    setOptions({ ...options, includeTables: e.target.checked })
+                  }
+                />
                 <Table size={14} /> {t.includeTables}
               </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={options.includeCodeBlocks} onChange={(e) => setOptions({ ...options, includeCodeBlocks: e.target.checked })} />
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={options.includeCodeBlocks}
+                  onChange={(e) =>
+                    setOptions({ ...options, includeCodeBlocks: e.target.checked })
+                  }
+                />
                 <Code size={14} /> {t.includeCodeBlocks}
               </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={options.includeImages} onChange={(e) => setOptions({ ...options, includeImages: e.target.checked })} />
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={options.includeImages}
+                  onChange={(e) =>
+                    setOptions({ ...options, includeImages: e.target.checked })
+                  }
+                />
                 <ImageIcon size={14} /> {t.includeImages}
               </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={options.includeBlockquotes} onChange={(e) => setOptions({ ...options, includeBlockquotes: e.target.checked })} />
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={options.includeBlockquotes}
+                  onChange={(e) =>
+                    setOptions({ ...options, includeBlockquotes: e.target.checked })
+                  }
+                />
                 <Layers size={14} /> {t.includeBlockquotes}
               </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={options.removeNoise} onChange={(e) => setOptions({ ...options, removeNoise: e.target.checked })} />
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={options.removeNoise}
+                  onChange={(e) =>
+                    setOptions({ ...options, removeNoise: e.target.checked })
+                  }
+                />
                 <FileText size={14} /> {t.removeNoise}
               </label>
 
-              <button onClick={() => setShowAdvanced(!showAdvanced)} className="w-full flex items-center justify-center gap-2 py-2 bg-blue-500 text-white rounded-lg">
+              <button
+                type="button"
+                onClick={() => setShowAdvanced((prev) => !prev)}
+                className="w-full flex items-center justify-center gap-2 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 cursor-pointer"
+              >
                 {showAdvanced ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                {showAdvanced ? 'Hide' : 'Advanced'}
+                {showAdvanced ? t.basic : t.advanced}
               </button>
 
               {showAdvanced && (
-                <div className="space-y-3">
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={options.ocrEnabled} onChange={(e) => setOptions({ ...options, ocrEnabled: e.target.checked })} />
+                <div className="space-y-3 pt-1">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={options.ocrEnabled}
+                      onChange={(e) =>
+                        setOptions({ ...options, ocrEnabled: e.target.checked })
+                      }
+                    />
                     <Sparkles size={14} /> {t.ocrEnabled}
                   </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={options.llmEnabled} onChange={(e) => setOptions({ ...options, llmEnabled: e.target.checked })} />
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={options.llmEnabled}
+                      onChange={(e) =>
+                        setOptions({ ...options, llmEnabled: e.target.checked })
+                      }
+                    />
                     <Sparkles size={14} /> {t.llmEnabled}
                   </label>
                   <div>
-                    <label className="block text-sm font-medium mb-1">{t.imageQuality}</label>
-                    <select value={options.imageQuality} onChange={(e) => setOptions({ ...options, imageQuality: e.target.value })} className="w-full p-2 border rounded bg-white dark:bg-gray-900">
-                      <option value="72">72 DPI</option>
-                      <option value="150">150 DPI</option>
-                      <option value="300">300 DPI</option>
-                      <option value="600">600 DPI</option>
+                    <label className="block text-sm font-medium mb-1">
+                      {t.imageQuality}
+                    </label>
+                    <select
+                      value={options.imageQuality}
+                      onChange={(e) =>
+                        setOptions({
+                          ...options,
+                          imageQuality: Number(e.target.value),
+                        })
+                      }
+                      className="w-full p-2 border rounded bg-white dark:bg-gray-900"
+                    >
+                      <option value={72}>72 DPI</option>
+                      <option value={150}>150 DPI</option>
+                      <option value={300}>300 DPI</option>
+                      <option value={600}>600 DPI</option>
                     </select>
                   </div>
                 </div>
               )}
             </div>
-          </div>
+          </aside>
 
           {/* Main */}
-          <div className="flex-1">
-            <div className={`rounded-2xl shadow-sm border p-6 min-h-[500px] flex flex-col ${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
-              {/* Upload area */}
+          <div className="flex-1 min-w-0">
+            <div
+              className={`rounded-2xl shadow-sm border p-6 min-h-[380px] flex flex-col ${
+                darkMode
+                  ? 'bg-gray-800 border-gray-700'
+                  : 'bg-white border-gray-200'
+              }`}
+            >
               {files.length === 0 ? (
                 <div
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={handleDrop}
                   className="flex-1 border-2 border-dashed rounded-xl p-10 flex flex-col items-center justify-center text-center"
                 >
-                  <input type="file" accept={ACCEPTED_FORMATS} multiple onChange={handleFileChange} className="hidden" ref={fileInputRef} />
+                  <input
+                    type="file"
+                    accept={ACCEPTED_FORMATS}
+                    multiple
+                    onChange={handleFileChange}
+                    className="hidden"
+                    ref={fileInputRef}
+                  />
                   <UploadCloud size={48} className="text-blue-500 mb-3" />
                   <p className="text-lg font-semibold">{t.upload}</p>
-                  <button onClick={() => fileInputRef.current.click()} className="bg-[#E5322D] text-white px-8 py-3 rounded-xl font-bold mt-4">{t.browse}</button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="bg-[#E5322D] hover:bg-red-700 text-white px-8 py-3 rounded-xl font-bold mt-4 cursor-pointer"
+                  >
+                    {t.browse}
+                  </button>
                 </div>
               ) : (
                 <div className="w-full">
                   <div className="flex justify-between items-center mb-4">
-                    <button onClick={() => fileInputRef.current.click()} className="flex items-center gap-2 bg-blue-500 text-white px-3 py-2 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex items-center gap-2 bg-blue-500 text-white px-3 py-2 rounded-lg hover:bg-blue-600 cursor-pointer"
+                    >
                       <Plus size={18} /> {t.addMore}
                     </button>
-                    <button onClick={clearAll} className="text-red-500 hover:text-red-700 flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={clearAll}
+                      className="text-red-500 hover:text-red-700 flex items-center gap-1 cursor-pointer"
+                    >
                       <Trash2 size={16} /> {t.clearAll}
                     </button>
                   </div>
 
-                  <div className="space-y-2 max-h-40 overflow-y-auto">
+                  <div className="space-y-2 max-h-48 overflow-y-auto">
                     {files.map((file, index) => (
-                      <div key={index} className="flex items-center justify-between p-3 rounded-lg border bg-gray-50 dark:bg-gray-700">
-                        <div className="flex items-center gap-2">
-                          <FileText size={20} className="text-[#E5322D]" />
-                          <span className="font-semibold text-sm">{file.name}</span>
+                      <div
+                        key={`${file.name}-${index}`}
+                        className="flex items-center justify-between p-3 rounded-lg border bg-gray-50 dark:bg-gray-700"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText size={20} className="text-[#E5322D] shrink-0" />
+                          <span className="font-semibold text-sm truncate">
+                            {file.name}
+                          </span>
                         </div>
-                        <button onClick={() => removeFile(index)} className="text-gray-500 hover:text-red-500"><X size={18} /></button>
+                        <button
+                          type="button"
+                          onClick={() => removeFile(index)}
+                          aria-label={`Remove ${file.name}`}
+                          className="text-gray-500 hover:text-red-500 cursor-pointer"
+                        >
+                          <X size={18} />
+                        </button>
                       </div>
                     ))}
                   </div>
 
                   <button
+                    type="button"
                     onClick={processFiles}
                     disabled={isProcessing}
-                    className="mt-6 w-full py-4 bg-[#E5322D] text-white font-bold rounded-xl flex items-center justify-center gap-2"
+                    className="mt-6 w-full py-4 bg-[#E5322D] hover:bg-red-700 disabled:bg-gray-400 text-white font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    {isProcessing ? <><Loader2 className="animate-spin" size={24} /> {progress}%</> : <>Convert to Markdown <ArrowRight size={24} /></>}
+                    {isProcessing ? (
+                      <>
+                        <Loader2 className="animate-spin" size={24} /> {progress}%
+                      </>
+                    ) : (
+                      <>
+                        Convert to Markdown <ArrowRight size={24} />
+                      </>
+                    )}
                   </button>
                 </div>
               )}
@@ -462,29 +768,52 @@ export default function PdfToMarkdown() {
             {/* Output */}
             {markdown && (
               <div className="mt-6 rounded-2xl border shadow-sm overflow-hidden bg-white dark:bg-gray-800">
-                <div className="flex flex-wrap justify-between items-center p-3 border-b bg-gray-50 dark:bg-gray-700">
-                  <h3 className="font-bold flex items-center gap-2"><FileCode size={18} /> Output</h3>
-                  <div className="flex gap-2">
-                    <button onClick={() => setShowPreview(!showPreview)} className="px-2 py-1 text-xs bg-gray-200 rounded flex items-center gap-1">
+                <div className="flex flex-wrap justify-between items-center gap-2 p-3 border-b bg-gray-50 dark:bg-gray-700">
+                  <h2 className="font-bold flex items-center gap-2">
+                    <FileCode size={18} /> Output
+                  </h2>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPreview((prev) => !prev)}
+                      className="px-2.5 py-1 text-xs bg-gray-200 text-gray-900 rounded flex items-center gap-1 cursor-pointer"
+                    >
                       <Eye size={14} /> {t.livePreview}
                     </button>
-                    <button onClick={copyMarkdown} className="px-2 py-1 text-xs bg-blue-500 text-white rounded flex items-center gap-1">
-                      {copied ? <CheckCircle2 size={14} /> : <Copy size={14} />} {t.copyMarkdown}
+                    <button
+                      type="button"
+                      onClick={copyMarkdown}
+                      className="px-2.5 py-1 text-xs bg-blue-500 text-white rounded flex items-center gap-1 cursor-pointer"
+                    >
+                      {copied ? <CheckCircle2 size={14} /> : <Copy size={14} />}{' '}
+                      {copied ? t.copied : t.copyMarkdown}
                     </button>
-                    <button onClick={downloadMarkdown} className="px-2 py-1 text-xs bg-green-500 text-white rounded flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={downloadMarkdown}
+                      className="px-2.5 py-1 text-xs bg-green-600 text-white rounded flex items-center gap-1 cursor-pointer"
+                    >
                       <Download size={14} /> {t.exportMd}
                     </button>
-                    <button onClick={downloadHtml} className="px-2 py-1 text-xs bg-yellow-500 text-white rounded flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={downloadHtml}
+                      className="px-2.5 py-1 text-xs bg-amber-500 text-white rounded flex items-center gap-1 cursor-pointer"
+                    >
                       <Download size={14} /> {t.exportHtml}
                     </button>
-                    <button onClick={exportDocx} className="px-2 py-1 text-xs bg-indigo-500 text-white rounded flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={exportDocx}
+                      className="px-2.5 py-1 text-xs bg-indigo-600 text-white rounded flex items-center gap-1 cursor-pointer"
+                    >
                       <Download size={14} /> {t.exportDocx}
                     </button>
                   </div>
                 </div>
                 <div className="p-4 max-h-96 overflow-y-auto">
                   {showPreview ? (
-                    <div className="prose prose-sm max-w-none">{renderPreview()}</div>
+                    <div className="text-sm leading-relaxed">{renderPreview()}</div>
                   ) : (
                     <pre className="whitespace-pre-wrap text-sm font-mono">{markdown}</pre>
                   )}
@@ -495,11 +824,27 @@ export default function PdfToMarkdown() {
             {/* History */}
             {history.length > 0 && (
               <div className="mt-6 border-t pt-4">
-                <h4 className="font-bold flex items-center gap-2"><History size={18} /> {t.conversionHistory}</h4>
-                <button onClick={() => setHistory([])} className="text-red-500 text-sm underline ml-2">{t.clearHistory}</button>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold flex items-center gap-2">
+                    <History size={18} /> {t.conversionHistory}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setHistory([])}
+                    className="text-red-500 text-sm underline ml-2 cursor-pointer"
+                  >
+                    {t.clearHistory}
+                  </button>
+                </div>
                 <ul className="space-y-2 mt-2">
                   {history.map((item, idx) => (
-                    <li key={idx} className="text-sm bg-gray-50 dark:bg-gray-700 p-2 rounded">{item.files.join(', ')} <span className="opacity-50">({item.time})</span></li>
+                    <li
+                      key={`${item.time}-${idx}`}
+                      className="text-sm bg-gray-50 dark:bg-gray-700 p-2 rounded"
+                    >
+                      {Array.isArray(item.files) ? item.files.join(', ') : ''}{' '}
+                      <span className="opacity-50">({item.time})</span>
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -511,7 +856,11 @@ export default function PdfToMarkdown() {
       <Footer />
 
       {toast && (
-        <div className={`fixed bottom-4 right-4 p-4 rounded-lg shadow-lg text-white ${toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'}`}>
+        <div
+          className={`fixed bottom-4 right-4 p-4 rounded-lg shadow-lg text-white z-50 ${
+            toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'
+          }`}
+        >
           {toast.msg}
         </div>
       )}
