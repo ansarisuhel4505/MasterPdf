@@ -39,6 +39,9 @@ import {
   Layers,
   Scissors,
   FileSignature,
+  RotateCcw,
+  ScanText,
+  Info,
 } from 'lucide-react';
 
 // Dynamic imports prevent SSR DOMMatrix/window errors in Next.js Pages Router
@@ -96,26 +99,46 @@ const TEXT_COLORS = [
   '#FFFFFF',
 ];
 
+const CSS_FONT_MAP = {
+  helvetica: 'Helvetica, Arial, sans-serif',
+  times: '"Times New Roman", Times, Georgia, serif',
+  courier: '"Courier New", Courier, monospace',
+};
+
 const FAQS = [
   {
+    q: 'Can I click directly on existing PDF text to edit it?',
+    a: 'Yes. Switch to Edit Existing Text mode, click any detected text line on the page, and type your replacement right in place. MasterPdf automatically samples the surrounding background and ink color and matches the closest standard font family, size, bold, and italic style.',
+  },
+  {
+    q: 'Does in-browser editing structurally delete old text from the PDF stream?',
+    a: 'Because the editor runs purely in your browser with pdf-lib, edits visually mask the original text spot with the matched page background and draw your replacement text cleanly on top. For permanent removal of sensitive data, use Redact PDF; for heavy multi-paragraph reflow, convert via PDF to Word and back.',
+  },
+  {
+    q: 'Why can’t I click text in a scanned PDF?',
+    a: 'Scanned PDFs store flat page images instead of a selectable text layer. Run OCR PDF first, or use the Add Text / Cover Box tools manually.',
+  },
+  {
     q: 'Are my PDF files uploaded to a server when I edit them?',
-    a: 'No. The Edit PDF workspace runs directly inside your browser using pdf-lib and react-pdf, so your documents stay on your device from upload to export.',
-  },
-  {
-    q: 'What can I add or edit on a PDF page?',
-    a: 'You can add custom text, place colored cover boxes to replace existing words visually, insert PNG/JPG/WebP images, draw freehand annotations, highlight sections, add rectangles or circles, and stamp typed, drawn, or uploaded signatures and company stamps.',
-  },
-  {
-    q: 'Does the blackout box permanently remove underlying PDF text?',
-    a: 'The blackout box in Edit PDF draws a solid black rectangle over the visual layer of the page, so underlying text streams may still remain selectable. For permanent content removal, use the dedicated Redact PDF tool.',
-  },
-  {
-    q: 'How do I password protect an edited PDF?',
-    a: 'After exporting your edited PDF from this editor, open the Protect PDF tool to apply password encryption.',
+    a: 'No. Everything in Edit PDF runs locally inside your browser memory using pdf-lib and react-pdf.',
   },
 ];
 
 const RELATED_TOOLS = [
+  {
+    name: 'PDF to Word',
+    href: '/pdf-to-word',
+    desc: 'Best for heavy paragraph editing and layout reflow.',
+    icon: FileText,
+    color: 'text-blue-600',
+  },
+  {
+    name: 'OCR PDF',
+    href: '/ocr-pdf',
+    desc: 'Extract text from scanned image-only PDFs.',
+    icon: ScanText,
+    color: 'text-blue-600',
+  },
   {
     name: 'Sign PDF',
     href: '/sign-pdf',
@@ -126,16 +149,9 @@ const RELATED_TOOLS = [
   {
     name: 'Redact PDF',
     href: '/redact-pdf',
-    desc: 'Remove sensitive personal text before sharing.',
+    desc: 'Search and cover sensitive personal data.',
     icon: ShieldCheck,
     color: 'text-gray-800',
-  },
-  {
-    name: 'Watermark',
-    href: '/watermark',
-    desc: 'Stamp repeating text or logo watermarks across pages.',
-    icon: Type,
-    color: 'text-pink-600',
   },
   {
     name: 'Protect PDF',
@@ -151,13 +167,6 @@ const RELATED_TOOLS = [
     icon: Layers,
     color: 'text-orange-700',
   },
-  {
-    name: 'Split PDF',
-    href: '/split-pdf',
-    desc: 'Extract specific pages into standalone PDF files.',
-    icon: Scissors,
-    color: 'text-orange-500',
-  },
 ];
 
 const JSON_LD_SCHEMA = {
@@ -170,7 +179,7 @@ const JSON_LD_SCHEMA = {
       operatingSystem: 'Any (Web Browser)',
       url: PAGE_URL,
       description:
-        'Free browser-based PDF editor to add text, replace words visually, insert images, highlight, draw, place shapes, and add signatures without uploading files.',
+        'Free browser-based PDF editor with click-to-edit existing text replacement, auto background color matching, images, highlights, shapes, drawings, and signatures.',
       offers: {
         '@type': 'Offer',
         price: '0',
@@ -196,6 +205,33 @@ const JSON_LD_SCHEMA = {
   ],
 };
 
+function multiplyTransform(m1, m2) {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1],
+    m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+  ];
+}
+
+function rgbToHex(r, g, b) {
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return (
+    '#' +
+    [clamp(r), clamp(g), clamp(b)]
+      .map((x) => x.toString(16).padStart(2, '0'))
+      .join('')
+  );
+}
+
+function median(arr) {
+  if (!arr.length) return 255;
+  const sorted = [...arr].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
 function hexToRgb(hex) {
   const match = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
   if (!match) return rgb(0, 0, 0);
@@ -206,7 +242,204 @@ function hexToRgb(hex) {
   );
 }
 
-// Convert non-WinAnsi characters safely so pdf-lib StandardFonts never crash export
+function detectFontStyle(fontName = '', styleFamily = '') {
+  const combined = `${fontName} ${styleFamily}`.toLowerCase();
+  const isBold =
+    /bold|black|heavy|semibold|demi|extrabold|medi\b|[-_,\s]b\b/.test(combined);
+  const isItalic = /italic|oblique|slant|[-_,\s]i\b/.test(combined);
+  let fontFamily = 'helvetica';
+  if (/courier|mono|consolas|menlo|fixed|lucidaconsole/.test(combined)) {
+    fontFamily = 'courier';
+  } else if (/times|serif|georgia|garamond|cambria|palatino|minion/.test(combined)) {
+    fontFamily = 'times';
+  }
+  return { fontFamily, isBold, isItalic };
+}
+
+function sampleColorsFromCanvas(canvas, box, unscaledW, unscaledH) {
+  const fallback = { bgColor: '#ffffff', color: '#111827' };
+  if (!canvas || !canvas.width || !canvas.height || !unscaledW || !unscaledH) {
+    return fallback;
+  }
+
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return fallback;
+
+    const sx = canvas.width / unscaledW;
+    const sy = canvas.height / unscaledH;
+
+    const x0 = Math.max(0, Math.floor(box.x * sx));
+    const y0 = Math.max(0, Math.floor(box.y * sy));
+    const x1 = Math.min(canvas.width - 1, Math.ceil((box.x + box.width) * sx));
+    const y1 = Math.min(canvas.height - 1, Math.ceil((box.y + box.height) * sy));
+
+    // Sample perimeter ring 2-3px outside the text box for background color
+    const pad = Math.max(2, Math.round(2 * sx));
+    const bgR = [];
+    const bgG = [];
+    const bgB = [];
+    const readPx = (px, py) => {
+      const cx = Math.max(0, Math.min(canvas.width - 1, Math.round(px)));
+      const cy = Math.max(0, Math.min(canvas.height - 1, Math.round(py)));
+      return ctx.getImageData(cx, cy, 1, 1).data;
+    };
+
+    const steps = 8;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const top = readPx(x0 + (x1 - x0) * t, y0 - pad);
+      const bot = readPx(x0 + (x1 - x0) * t, y1 + pad);
+      bgR.push(top[0], bot[0]);
+      bgG.push(top[1], bot[1]);
+      bgB.push(top[2], bot[2]);
+    }
+    const left = readPx(x0 - pad, (y0 + y1) / 2);
+    const right = readPx(x1 + pad, (y0 + y1) / 2);
+    bgR.push(left[0], right[0]);
+    bgG.push(left[1], right[1]);
+    bgB.push(left[2], right[2]);
+
+    const medR = median(bgR);
+    const medG = median(bgG);
+    const medB = median(bgB);
+
+    // Sample interior to estimate ink color (highest contrast pixels vs bg)
+    const rw = Math.max(1, x1 - x0);
+    const rh = Math.max(1, y1 - y0);
+    const imgData = ctx.getImageData(x0, y0, rw, rh).data;
+    const inkCandidates = [];
+    const stride = Math.max(1, Math.floor((rw * rh) / 600));
+
+    for (let idx = 0; idx < rw * rh; idx += stride) {
+      const p = idx * 4;
+      const dr = imgData[p] - medR;
+      const dg = imgData[p + 1] - medG;
+      const db = imgData[p + 2] - medB;
+      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+      if (dist > 45) {
+        inkCandidates.push({
+          r: imgData[p],
+          g: imgData[p + 1],
+          b: imgData[p + 2],
+          dist,
+        });
+      }
+    }
+
+    let inkR = 17;
+    let inkG = 24;
+    let inkB = 39;
+    if (inkCandidates.length > 0) {
+      inkCandidates.sort((a, b) => b.dist - a.dist);
+      const topSlice = inkCandidates.slice(
+        0,
+        Math.max(1, Math.floor(inkCandidates.length * 0.25))
+      );
+      inkR = median(topSlice.map((c) => c.r));
+      inkG = median(topSlice.map((c) => c.g));
+      inkB = median(topSlice.map((c) => c.b));
+    }
+
+    return {
+      bgColor: rgbToHex(medR, medG, medB),
+      color: rgbToHex(inkR, inkG, inkB),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+async function extractPageTextRuns(pdfDocProxy, pageNum, fileIndex) {
+  const page = await pdfDocProxy.getPage(pageNum);
+  const viewport = page.getViewport({ scale: 1 });
+  const textContent = await page.getTextContent();
+  const styles = textContent.styles || {};
+
+  const rawItems = [];
+  textContent.items.forEach((item) => {
+    if (!item.str || !item.str.trim()) return;
+    const tx = multiplyTransform(viewport.transform, item.transform);
+    const fontSize = Math.max(4, Math.hypot(tx[2], tx[3]) || item.height || 10);
+
+    // Skip strongly rotated/vertical text runs so line grouping stays clean
+    if (Math.abs(tx[1]) > fontSize * 0.35) return;
+
+    const x = tx[4];
+    const baselineY = tx[5];
+    const width = Math.max(4, item.width || fontSize * item.str.length * 0.5);
+    const styleObj = styles[item.fontName] || {};
+    const styleInfo = detectFontStyle(item.fontName, styleObj.fontFamily);
+
+    rawItems.push({
+      str: item.str,
+      x,
+      baselineY,
+      y: baselineY - fontSize * 0.9,
+      width,
+      height: fontSize * 1.24,
+      fontSize,
+      ...styleInfo,
+    });
+  });
+
+  // Sort top-to-bottom, then left-to-right for smooth contiguous line grouping
+  rawItems.sort((a, b) => {
+    if (Math.abs(a.baselineY - b.baselineY) <= Math.max(2, a.fontSize * 0.28)) {
+      return a.x - b.x;
+    }
+    return a.baselineY - b.baselineY;
+  });
+
+  const merged = [];
+  for (const item of rawItems) {
+    const prev = merged[merged.length - 1];
+    if (prev) {
+      const sameLine =
+        Math.abs(prev.baselineY - item.baselineY) <=
+        Math.max(2.2, Math.min(prev.fontSize, item.fontSize) * 0.3);
+      const gap = item.x - (prev.x + prev.width);
+      const closeEnough = gap >= -prev.fontSize * 0.5 && gap <= prev.fontSize * 1.3;
+      const sameFont =
+        prev.fontFamily === item.fontFamily &&
+        prev.isBold === item.isBold &&
+        prev.isItalic === item.isItalic &&
+        Math.abs(prev.fontSize - item.fontSize) <= 1.5;
+
+      if (sameLine && closeEnough && sameFont) {
+        const needsSpace =
+          gap > prev.fontSize * 0.18 &&
+          !prev.text.endsWith(' ') &&
+          !item.str.startsWith(' ');
+        prev.text += (needsSpace ? ' ' : '') + item.str;
+        prev.width = Math.max(prev.x + prev.width, item.x + item.width) - prev.x;
+        prev.height = Math.max(prev.height, item.height);
+        continue;
+      }
+    }
+
+    merged.push({
+      id: `txt-${fileIndex}-${pageNum}-${merged.length}`,
+      text: item.str.trimEnd(),
+      x: item.x,
+      y: item.y,
+      baselineY: item.baselineY,
+      width: item.width,
+      height: item.height,
+      fontSize: item.fontSize,
+      fontFamily: item.fontFamily,
+      isBold: item.isBold,
+      isItalic: item.isItalic,
+    });
+  }
+
+  return {
+    runs: merged,
+    unscaledWidth: viewport.width,
+    unscaledHeight: viewport.height,
+  };
+}
+
 function sanitizeWinAnsiText(text) {
   let replaced = false;
   const safe = (text || '').replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, () => {
@@ -285,7 +518,6 @@ async function embedImageDataUrl(pdfDoc, dataUrl) {
     const bytes = await fetch(dataUrl).then((r) => r.arrayBuffer());
     return pdfDoc.embedJpg(bytes);
   }
-  // Convert WebP / GIF / BMP / SVG to PNG before embedding
   const pngUrl = await dataUrlToPngDataUrl(dataUrl);
   const bytes = await fetch(pngUrl).then((r) => r.arrayBuffer());
   return pdfDoc.embedPng(bytes);
@@ -315,6 +547,32 @@ function textToImageDataUrl(text, fontStyle, width, height, color) {
   return canvas.toDataURL('image/png');
 }
 
+async function getStandardFont(pdfDoc, cache, family, isBold, isItalic) {
+  const key = `${family}:${isBold ? 'b' : ''}${isItalic ? 'i' : ''}`;
+  if (cache[key]) return cache[key];
+
+  let enumName = StandardFonts.Helvetica;
+  if (family === 'times') {
+    if (isBold && isItalic) enumName = StandardFonts.TimesRomanBoldItalic;
+    else if (isBold) enumName = StandardFonts.TimesRomanBold;
+    else if (isItalic) enumName = StandardFonts.TimesRomanItalic;
+    else enumName = StandardFonts.TimesRoman;
+  } else if (family === 'courier') {
+    if (isBold && isItalic) enumName = StandardFonts.CourierBoldOblique;
+    else if (isBold) enumName = StandardFonts.CourierBold;
+    else if (isItalic) enumName = StandardFonts.CourierOblique;
+    else enumName = StandardFonts.Courier;
+  } else {
+    if (isBold && isItalic) enumName = StandardFonts.HelveticaBoldOblique;
+    else if (isBold) enumName = StandardFonts.HelveticaBold;
+    else if (isItalic) enumName = StandardFonts.HelveticaOblique;
+    else enumName = StandardFonts.Helvetica;
+  }
+
+  cache[key] = await pdfDoc.embedFont(enumName);
+  return cache[key];
+}
+
 export default function EditPdf() {
   const [workerReady, setWorkerReady] = useState(false);
 
@@ -322,14 +580,24 @@ export default function EditPdf() {
   const [activeFileIndex, setActiveFileIndex] = useState(0);
   const activeFile = files[activeFileIndex] || null;
   const filesRef = useRef([]);
+  const pageContainerRef = useRef(null);
 
+  const [pdfDocProxy, setPdfDocProxy] = useState(null);
   const [numPages, setNumPages] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageMeta, setPageMeta] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1.0);
   const [mobileView, setMobileView] = useState('pdf');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
-  // Elements state
+  // Mode: 'editText' (click existing PDF text) | 'annotate' (drag/add overlays)
+  const [editorMode, setEditorMode] = useState('editText');
+  const [detectedRuns, setDetectedRuns] = useState([]);
+  const [isScanningText, setIsScanningText] = useState(false);
+  const [textEdits, setTextEdits] = useState([]);
+  const [activeTextEditId, setActiveTextEditId] = useState(null);
+
+  // Overlay elements state
   const [elements, setElements] = useState([]);
   const [activeElementId, setActiveElementId] = useState(null);
 
@@ -339,13 +607,14 @@ export default function EditPdf() {
   const [highlightColor, setHighlightColor] = useState('#FDE047');
   const [textSize, setTextSize] = useState(14);
   const [isBold, setIsBold] = useState(false);
+  const [isItalic, setIsItalic] = useState(false);
+  const [fontFamily, setFontFamily] = useState('helvetica');
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [toast, setToast] = useState(null);
   const [step, setStep] = useState(1);
 
-  // Exported download state (for manual re-download button on step 4)
   const [downloadUrl, setDownloadUrl] = useState('');
   const [downloadName, setDownloadName] = useState('');
   const downloadUrlRef = useRef('');
@@ -393,7 +662,7 @@ export default function EditPdf() {
     };
   }, []);
 
-  // Lazy-load Google handwriting fonts only when Signature Modal opens
+  // Lazy-load handwriting fonts only when Signature Modal opens
   useEffect(() => {
     if (!showSignatureModal || fontsLoaded) return;
     const linkId = 'masterpdf-sig-fonts';
@@ -408,7 +677,6 @@ export default function EditPdf() {
     setFontsLoaded(true);
   }, [showSignatureModal, fontsLoaded]);
 
-  // Keep refs in sync for safe unmount cleanup
   useEffect(() => {
     filesRef.current = files;
   }, [files]);
@@ -426,7 +694,31 @@ export default function EditPdf() {
     };
   }, []);
 
-  // Configure stroke style when drawing canvases mount
+  // Extract clickable existing text spans whenever document/page changes
+  useEffect(() => {
+    if (step !== 2 || !pdfDocProxy || !currentPage) return undefined;
+    let cancelled = false;
+    setIsScanningText(true);
+    setDetectedRuns([]);
+
+    extractPageTextRuns(pdfDocProxy, currentPage, activeFileIndex)
+      .then(({ runs, unscaledWidth, unscaledHeight }) => {
+        if (cancelled) return;
+        setDetectedRuns(runs);
+        setPageMeta({ width: unscaledWidth, height: unscaledHeight });
+      })
+      .catch(() => {
+        if (!cancelled) setDetectedRuns([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsScanningText(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [step, pdfDocProxy, currentPage, activeFileIndex]);
+
   useEffect(() => {
     if (showSignatureModal && vTab === 'Draw' && sigCanvasRef.current) {
       const ctx = sigCanvasRef.current.getContext('2d');
@@ -466,7 +758,10 @@ export default function EditPdf() {
       url: URL.createObjectURL(f),
     }));
     setFiles((prev) => [...prev, ...newFilesData]);
-    if (step === 1) setStep(2);
+    if (step === 1) {
+      setEditorMode('editText');
+      setStep(2);
+    }
   };
 
   const handleFileChange = (e) => {
@@ -488,9 +783,13 @@ export default function EditPdf() {
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     setFiles([]);
     setElements([]);
+    setTextEdits([]);
+    setDetectedRuns([]);
+    setPdfDocProxy(null);
+    setActiveTextEditId(null);
+    setActiveElementId(null);
     setCurrentPage(1);
     setActiveFileIndex(0);
-    setActiveElementId(null);
     setNumPages(null);
     setDownloadUrl('');
     setDownloadName('');
@@ -498,9 +797,99 @@ export default function EditPdf() {
     setStep(1);
   };
 
-  const onDocumentLoadSuccess = ({ numPages: total }) => {
-    setNumPages(total);
+  const onDocumentLoadSuccess = (pdf) => {
+    setPdfDocProxy(pdf);
+    setNumPages(pdf.numPages);
     setCurrentPage(1);
+  };
+
+  const commitActiveTextEdit = useCallback(() => {
+    if (!activeTextEditId) return;
+    setTextEdits((prev) =>
+      prev.filter((item) => {
+        if (item.id !== activeTextEditId) return true;
+        const textUnchanged = item.value === item.originalText;
+        const styleUnchanged =
+          item.color === item.origColor &&
+          Math.abs(item.fontSize - item.origFontSize) < 0.1 &&
+          item.isBold === item.origBold &&
+          item.isItalic === item.origItalic &&
+          item.fontFamily === item.origFontFamily;
+        return !(textUnchanged && styleUnchanged);
+      })
+    );
+    setActiveTextEditId(null);
+  }, [activeTextEditId]);
+
+  // Activate inline editor when clicking existing PDF text
+  const handleClickTextRun = (e, run) => {
+    e.stopPropagation();
+    setActiveElementId(null);
+
+    const existing = textEdits.find((item) => item.id === run.id);
+    if (existing) {
+      setActiveTextEditId(existing.id);
+      setToolColor(existing.color);
+      setBoxBgColor(existing.bgColor);
+      setTextSize(Math.round(existing.fontSize));
+      setIsBold(existing.isBold);
+      setIsItalic(existing.isItalic);
+      setFontFamily(existing.fontFamily);
+      return;
+    }
+
+    const canvasEl = pageContainerRef.current?.querySelector('canvas');
+    const sampled = sampleColorsFromCanvas(
+      canvasEl,
+      run,
+      pageMeta.width,
+      pageMeta.height
+    );
+
+    const newEdit = {
+      id: run.id,
+      fileIndex: activeFileIndex,
+      page: currentPage,
+      x: run.x,
+      y: run.y,
+      baselineY: run.baselineY,
+      width: run.width,
+      height: run.height,
+      originalText: run.text,
+      value: run.text,
+      origFontSize: run.fontSize,
+      fontSize: run.fontSize,
+      origFontFamily: run.fontFamily,
+      fontFamily: run.fontFamily,
+      origBold: run.isBold,
+      isBold: run.isBold,
+      origItalic: run.isItalic,
+      isItalic: run.isItalic,
+      origColor: sampled.color,
+      color: sampled.color,
+      bgColor: sampled.bgColor,
+    };
+
+    setTextEdits((prev) => [...prev, newEdit]);
+    setActiveTextEditId(newEdit.id);
+    setToolColor(sampled.color);
+    setBoxBgColor(sampled.bgColor);
+    setTextSize(Math.round(run.fontSize));
+    setIsBold(run.isBold);
+    setIsItalic(run.isItalic);
+    setFontFamily(run.fontFamily);
+  };
+
+  const updateTextEdit = (id, props) => {
+    setTextEdits((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...props } : item))
+    );
+  };
+
+  const revertTextEdit = (e, id) => {
+    e.stopPropagation();
+    setTextEdits((prev) => prev.filter((item) => item.id !== id));
+    if (activeTextEditId === id) setActiveTextEditId(null);
   };
 
   const updateElement = (id, newProps) => {
@@ -510,56 +899,58 @@ export default function EditPdf() {
   };
 
   const handlePropChange = (prop, value) => {
-    if (prop === 'color') {
-      setToolColor(value);
-      if (activeElementId) {
-        updateElement(activeElementId, { color: value });
-        const active = elements.find((el) => el.id === activeElementId);
-        if (active?.type === 'highlight') setHighlightColor(value);
+    if (prop === 'color') setToolColor(value);
+    if (prop === 'size') setTextSize(value);
+    if (prop === 'isBold') setIsBold(value);
+    if (prop === 'isItalic') setIsItalic(value);
+    if (prop === 'fontFamily') setFontFamily(value);
+    if (prop === 'bgColor') setBoxBgColor(value);
+    if (prop === 'highlightColor') setHighlightColor(value);
+
+    // Sync active existing-text edit if selected
+    if (activeTextEditId) {
+      if (prop === 'size') updateTextEdit(activeTextEditId, { fontSize: value });
+      else if (['color', 'bgColor', 'isBold', 'isItalic', 'fontFamily'].includes(prop)) {
+        updateTextEdit(activeTextEditId, { [prop]: value });
       }
       return;
     }
-    if (prop === 'highlightColor') {
-      setHighlightColor(value);
-      if (activeElementId) {
+
+    // Sync active overlay element if selected
+    if (activeElementId) {
+      if (prop === 'highlightColor') {
         const active = elements.find((el) => el.id === activeElementId);
         if (active?.type === 'highlight') {
           updateElement(activeElementId, { color: value });
         }
+      } else {
+        updateElement(activeElementId, { [prop]: value });
       }
-      return;
-    }
-    if (prop === 'size') setTextSize(value);
-    if (prop === 'isBold') setIsBold(value);
-    if (prop === 'bgColor') setBoxBgColor(value);
-
-    if (activeElementId) {
-      updateElement(activeElementId, { [prop]: value });
     }
   };
 
   const handleSelectElement = (e, el) => {
     e.stopPropagation();
+    commitActiveTextEdit();
     setActiveElementId(el.id);
-
-    if (el.type === 'highlight' && el.color) {
-      setHighlightColor(el.color);
-    } else if (el.color) {
-      setToolColor(el.color);
-    }
+    if (el.type === 'highlight' && el.color) setHighlightColor(el.color);
+    else if (el.color) setToolColor(el.color);
     if (el.size) setTextSize(el.size);
     if (el.isBold !== undefined) setIsBold(el.isBold);
+    if (el.isItalic !== undefined) setIsItalic(el.isItalic);
+    if (el.fontFamily) setFontFamily(el.fontFamily);
     if (el.bgColor) setBoxBgColor(el.bgColor);
   };
 
   const addElement = (type) => {
+    commitActiveTextEdit();
+    setEditorMode('annotate');
+
     let value = '';
-    let fontStyle = 'Helvetica, Arial, sans-serif';
+    let fontStyle = CSS_FONT_MAP[fontFamily];
     let isImage = false;
     let imgData = null;
     let finalColor = toolColor;
-    const finalBold = isBold;
-    const finalBgColor = boxBgColor;
 
     if (type === 'signature') {
       if (vTab === 'Draw' && drawnSignature) {
@@ -621,12 +1012,19 @@ export default function EditPdf() {
       height: baseH,
       value,
       fontStyle,
+      fontFamily,
       isImage,
       imgData,
-      color: type === 'highlight' ? highlightColor : type === 'redact' ? '#000000' : finalColor,
+      color:
+        type === 'highlight'
+          ? highlightColor
+          : type === 'redact'
+          ? '#000000'
+          : finalColor,
       size: textSize,
-      isBold: finalBold,
-      bgColor: finalBgColor,
+      isBold,
+      isItalic,
+      bgColor: boxBgColor,
     };
 
     setElements((prev) => [...prev, newElement]);
@@ -635,7 +1033,12 @@ export default function EditPdf() {
   };
 
   const applyModalSettings = () => {
-    if (hTab === 'Signature' && vTab === 'Draw' && sigCanvasRef.current && hasDrawnInModal) {
+    if (
+      hTab === 'Signature' &&
+      vTab === 'Draw' &&
+      sigCanvasRef.current &&
+      hasDrawnInModal
+    ) {
       setDrawnSignature(sigCanvasRef.current.toDataURL('image/png'));
     }
     setShowSignatureModal(false);
@@ -659,6 +1062,7 @@ export default function EditPdf() {
       } else if (targetType === 'stamp') {
         setUploadedStamp(dataUrl);
       } else {
+        setEditorMode('annotate');
         const newElement = {
           id: Date.now() + Math.floor(Math.random() * 1000),
           type: 'image',
@@ -722,6 +1126,7 @@ export default function EditPdf() {
       showToast('Please draw something first.', 'error');
       return;
     }
+    setEditorMode('annotate');
     const dataUrl = drawCanvasRef.current.toDataURL('image/png');
     const newElement = {
       id: Date.now() + Math.floor(Math.random() * 1000),
@@ -750,6 +1155,7 @@ export default function EditPdf() {
 
   const saveAndDownload = async () => {
     if (!activeFile) return;
+    commitActiveTextEdit();
     setIsProcessing(true);
     setErrorMsg('');
     setActiveElementId(null);
@@ -767,27 +1173,88 @@ export default function EditPdf() {
 
       if (pdfDoc.isEncrypted) {
         throw new Error(
-          'Password-protected PDFs cannot be edited directly in the browser. Please unlock it first with Unlock PDF.'
+          'Password-protected PDFs cannot be edited directly in the browser. Unlock it first with Unlock PDF.'
         );
       }
 
-      const helveticaFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
-      const helveticaBoldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const fontCache = {};
+      let hadUnsupportedChars = false;
 
+      // 1. Apply inline existing-text edits first (underneath overlay annotations)
+      const activeTextEdits = textEdits.filter((item) => {
+        if (item.fileIndex !== activeFileIndex) return false;
+        const textUnchanged = item.value === item.originalText;
+        const styleUnchanged =
+          item.color === item.origColor &&
+          Math.abs(item.fontSize - item.origFontSize) < 0.1 &&
+          item.isBold === item.origBold &&
+          item.isItalic === item.origItalic &&
+          item.fontFamily === item.origFontFamily;
+        return !(textUnchanged && styleUnchanged);
+      });
+
+      for (const edit of activeTextEdits) {
+        if (edit.page < 1 || edit.page > pdfDoc.getPageCount()) continue;
+        const page = pdfDoc.getPages()[edit.page - 1];
+        const box = page.getCropBox ? page.getCropBox() : { x: 0, y: 0, ...page.getSize() };
+
+        // Cover original text span cleanly with sampled page background
+        const coverX = box.x + edit.x - 1.5;
+        const coverW = edit.width + 3;
+        const coverH = edit.height + 2;
+        const coverY = box.y + box.height - (edit.y - 1) - coverH;
+
+        page.drawRectangle({
+          x: coverX,
+          y: coverY,
+          width: coverW,
+          height: coverH,
+          color: hexToRgb(edit.bgColor || '#FFFFFF'),
+          opacity: 1,
+        });
+
+        // Empty text means user deleted the text run visually
+        if (edit.value) {
+          const font = await getStandardFont(
+            pdfDoc,
+            fontCache,
+            edit.fontFamily || 'helvetica',
+            edit.isBold,
+            edit.isItalic
+          );
+          const fontSize = Math.max(4, Number(edit.fontSize) || 12);
+          const { safe, replaced } = sanitizeWinAnsiText(edit.value);
+          if (replaced) hadUnsupportedChars = true;
+
+          const sameSize = Math.abs(fontSize - edit.origFontSize) < 0.25;
+          const drawBaselineY = sameSize
+            ? box.y + box.height - edit.baselineY
+            : box.y + box.height - (edit.y + fontSize * 0.9);
+
+          page.drawText(safe, {
+            x: box.x + edit.x,
+            y: drawBaselineY,
+            size: fontSize,
+            font,
+            color: hexToRgb(edit.color || '#000000'),
+          });
+        }
+      }
+
+      // 2. Apply overlay annotations, images, shapes & signatures
       const currentFileElements = elements.filter(
         (el) => el.fileIndex === activeFileIndex
       );
-      let hadUnsupportedChars = false;
 
       for (const el of currentFileElements) {
         if (el.page < 1 || el.page > pdfDoc.getPageCount()) continue;
         const page = pdfDoc.getPages()[el.page - 1];
-        const { height: pdfHeight } = page.getSize();
+        const box = page.getCropBox ? page.getCropBox() : { x: 0, y: 0, ...page.getSize() };
 
-        const actualX = el.x;
+        const actualX = box.x + el.x;
         const actualW = el.width;
         const actualH = el.height;
-        const actualY = pdfHeight - el.y - actualH;
+        const actualY = box.y + box.height - el.y - actualH;
 
         if (el.type === 'text' || el.type === 'replaceText') {
           if (el.type === 'replaceText') {
@@ -801,14 +1268,20 @@ export default function EditPdf() {
             });
           }
 
-          const font = el.isBold ? helveticaBoldFont : helveticaFont;
+          const font = await getStandardFont(
+            pdfDoc,
+            fontCache,
+            el.fontFamily || 'helvetica',
+            el.isBold,
+            el.isItalic
+          );
           const fontSize = Math.max(6, Number(el.size) || 12);
           const lineHeight = fontSize * 1.2;
           const { safe, replaced } = sanitizeWinAnsiText(el.value);
           if (replaced) hadUnsupportedChars = true;
 
           const lines = wrapTextLines(safe, actualW - 8, font, fontSize);
-          let cursorY = pdfHeight - el.y - fontSize - 2;
+          let cursorY = box.y + box.height - el.y - fontSize - 2;
           const textColor = hexToRgb(el.color);
 
           for (const line of lines) {
@@ -929,6 +1402,14 @@ export default function EditPdf() {
     }
   };
 
+  const currentPageTextEdits = textEdits.filter(
+    (item) => item.page === currentPage && item.fileIndex === activeFileIndex
+  );
+  const editedRunIds = new Set(currentPageTextEdits.map((e) => e.id));
+  const totalEditsCount =
+    textEdits.filter((e) => e.fileIndex === activeFileIndex).length +
+    elements.filter((e) => e.fileIndex === activeFileIndex).length;
+
   return (
     <div
       className={`min-h-screen flex flex-col font-sans bg-[#F5F5F7] text-gray-900 ${
@@ -936,31 +1417,28 @@ export default function EditPdf() {
       }`}
     >
       <Head>
-        <title>Edit PDF Online Free — Add Text, Images & Signatures | MasterPdf</title>
+        <title>Edit PDF Online Free — Click to Edit Existing Text | MasterPdf</title>
         <meta
           name="description"
-          content="Edit PDF files online for free right in your browser with MasterPdf. Add or replace text, insert images, highlight, draw, place signatures, and add shapes."
+          content="Edit existing PDF text right inside your browser with MasterPdf. Click any text line to modify or delete it, add images, highlights, shapes, and signatures."
         />
         <meta name="robots" content="index, follow" />
         <meta
           property="og:title"
-          content="Edit PDF Online Free — Add Text, Images & Signatures | MasterPdf"
+          content="Edit PDF Online Free — Click to Edit Existing Text | MasterPdf"
         />
         <meta
           property="og:description"
-          content="Browser-based PDF editor: add text, cover & replace words, insert images, highlight, draw, and stamp signatures locally with zero server uploads."
+          content="Click existing text in a PDF to edit in place with automatic background color matching—plus images, drawings, highlights, and signatures."
         />
         <meta property="og:url" content={PAGE_URL} />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="MasterPdf" />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta
-          name="twitter:title"
-          content="Edit PDF Online Free | MasterPdf"
-        />
+        <meta name="twitter:title" content="Edit PDF Online Free | MasterPdf" />
         <meta
           name="twitter:description"
-          content="Add text, images, highlights, shapes, freehand drawings, and signatures to PDFs right inside your browser."
+          content="Click-to-edit PDF text editor running locally in your browser with zero server uploads."
         />
         <script
           type="application/ld+json"
@@ -975,7 +1453,7 @@ export default function EditPdf() {
           step === 2 ? 'h-[calc(100vh-72px)] overflow-hidden' : ''
         }`}
       >
-        {/* STEP 1: SSR-Friendly Landing & Uploader */}
+        {/* STEP 1: LANDING & UPLOADER */}
         {step === 1 && (
           <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-12">
             <div
@@ -993,15 +1471,15 @@ export default function EditPdf() {
               }`}
             >
               <div className="inline-flex items-center gap-2 bg-red-100 text-[#E5322D] px-3.5 py-1 rounded-full text-xs font-bold mb-4">
-                <Edit3 size={14} /> Free Browser-Based PDF Editor
+                <Edit3 size={14} /> Click-to-Edit Existing PDF Text
               </div>
               <h1 className="text-3xl sm:text-5xl font-bold text-gray-900 mb-4 tracking-tight">
                 Edit PDF Document Online
               </h1>
               <p className="text-base sm:text-lg text-gray-600 mb-8 max-w-2xl mx-auto leading-relaxed">
-                Add text, visually cover and replace words, insert PNG/JPG images, highlight,
-                draw freehand, add shapes, and place signatures directly inside your browser—your
-                files stay on your device.
+                Click directly on existing text inside your PDF to edit or replace it with auto
+                background matching—or add new text, images, highlights, shapes, drawings, and
+                signatures right in your browser.
               </p>
 
               <input
@@ -1019,7 +1497,7 @@ export default function EditPdf() {
                 <UploadCloud size={24} /> Select PDF file
               </label>
               <p className="mt-4 text-sm text-gray-500">
-                or drag and drop PDF file(s) here • 100% local processing
+                or drag and drop PDF file(s) here • Runs locally inside your browser
               </p>
 
               {errorMsg && (
@@ -1030,10 +1508,10 @@ export default function EditPdf() {
               )}
             </div>
 
-            {/* SEO Content: How to Edit */}
+            {/* How-To */}
             <section className="mb-14">
               <h2 className="text-2xl font-bold text-gray-900 mb-6 text-center">
-                How to Edit a PDF in Your Browser
+                How to Edit Existing Text in a PDF
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                 <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
@@ -1042,60 +1520,58 @@ export default function EditPdf() {
                   </span>
                   <h3 className="font-bold text-gray-900 mb-2">Open Your PDF</h3>
                   <p className="text-sm text-gray-600">
-                    Choose or drop one or more unlocked PDF files. Pages load locally inside your
-                    browser memory without uploading them to a remote server.
+                    Upload an unlocked PDF. MasterPdf scans the page text layer locally inside your
+                    browser using PDF.js.
                   </p>
                 </div>
                 <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
                   <span className="inline-flex w-8 h-8 rounded-full bg-red-100 text-[#E5322D] font-bold text-sm items-center justify-center mb-3">
                     2
                   </span>
-                  <h3 className="font-bold text-gray-900 mb-2">Annotate & Sign</h3>
+                  <h3 className="font-bold text-gray-900 mb-2">Click Any Line to Edit</h3>
                   <p className="text-sm text-gray-600">
-                    Add text boxes, cover-and-replace boxes, highlights, shapes, freehand drawings,
-                    images, signatures, or stamps—then drag and resize them freely on any page.
+                    Click directly on words or lines to type changes or clear text. Colors, size,
+                    bold, and italic styles are detected automatically and stay editable.
                   </p>
                 </div>
                 <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
                   <span className="inline-flex w-8 h-8 rounded-full bg-red-100 text-[#E5322D] font-bold text-sm items-center justify-center mb-3">
                     3
                   </span>
-                  <h3 className="font-bold text-gray-900 mb-2">Export Immediately</h3>
+                  <h3 className="font-bold text-gray-900 mb-2">Export Cleanly</h3>
                   <p className="text-sm text-gray-600">
-                    Click Export to embed all annotations into your PDF and download the updated
-                    file right away. Need encryption? Follow up with Protect PDF.
+                    Click Export to mask the replaced lines with their sampled background color and
+                    write your new text, shapes, images, and signatures.
                   </p>
                 </div>
               </div>
             </section>
 
-            {/* SEO Content: Privacy & Note on Redaction */}
+            {/* Honest Technical Note */}
             <section className="max-w-4xl mx-auto bg-white border border-gray-200 rounded-2xl p-6 sm:p-8 shadow-sm mb-14 flex items-start gap-4">
-              <ShieldCheck size={28} className="text-green-600 shrink-0 mt-1" />
+              <Info size={26} className="text-blue-600 shrink-0 mt-1" />
               <div>
                 <h2 className="text-lg font-bold text-gray-900 mb-1.5">
-                  Browser-Only Editing & Redaction Note
+                  Editing Mode & Limitation Note
                 </h2>
                 <p className="text-sm text-gray-600 leading-relaxed">
-                  All edits, drawings, and images are processed locally using{' '}
-                  <strong>pdf-lib</strong>. Please note that the Blackout box in this editor adds a
-                  visual cover layer only—if you need to remove confidential text permanently, use{' '}
-                  <Link href="/redact-pdf" className="text-[#E5322D] font-semibold hover:underline">
-                    Redact PDF
+                  Click-to-edit masks the original text region with the sampled background color
+                  and writes replacement text locally via <strong>pdf-lib</strong>. Original font
+                  families fall back to standard Helvetica, Times, or Courier. For full paragraph
+                  reflow across pages, convert with{' '}
+                  <Link href="/pdf-to-word" className="text-[#E5322D] font-semibold hover:underline">
+                    PDF to Word
                   </Link>
-                  . To add password protection afterwards, open{' '}
-                  <Link
-                    href="/protect-pdf"
-                    className="text-[#E5322D] font-semibold hover:underline"
-                  >
-                    Protect PDF
+                  , edit in Word or Google Docs, and convert back with{' '}
+                  <Link href="/word-to-pdf" className="text-[#E5322D] font-semibold hover:underline">
+                    Word to PDF
                   </Link>
                   .
                 </p>
               </div>
             </section>
 
-            {/* SEO Content: FAQs */}
+            {/* FAQs */}
             <section className="max-w-4xl mx-auto mb-14">
               <h2 className="text-2xl font-bold text-gray-900 mb-5 text-center">
                 Frequently Asked Questions
@@ -1116,7 +1592,7 @@ export default function EditPdf() {
               </div>
             </section>
 
-            {/* Internal Links: Related Tools */}
+            {/* Related Tools */}
             <section>
               <h2 className="text-xl font-bold text-gray-900 mb-4 text-center">
                 Related PDF Tools
@@ -1148,30 +1624,43 @@ export default function EditPdf() {
           <div className="w-full h-full flex flex-col bg-white shadow-lg overflow-hidden">
             {/* Top Toolbar */}
             <div className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-2 sm:px-4 shrink-0 w-full z-20 shadow-sm overflow-x-auto">
-              <div className="flex items-center gap-1 sm:gap-2 min-w-max">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-max">
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    addElement('text');
+                  onClick={() => {
+                    setActiveElementId(null);
+                    setEditorMode('editText');
                   }}
-                  className="flex items-center gap-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
-                  title="Add Text"
+                  className={`flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    editorMode === 'editText'
+                      ? 'bg-blue-600 text-white shadow-sm'
+                      : 'text-gray-700 hover:bg-gray-100 dark:hover:bg-slate-700'
+                  }`}
+                  title="Click existing PDF text to edit"
+                >
+                  <Edit3 size={16} />
+                  <span>Edit Text</span>
+                </button>
+
+                <div className="w-px h-6 bg-gray-300 mx-1" />
+
+                <button
+                  type="button"
+                  onClick={() => addElement('text')}
+                  className="flex items-center gap-1 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
+                  title="Add New Text Box"
                 >
                   <Type size={18} className="text-[#E5322D]" />
-                  <span className="text-xs font-bold hidden sm:block">Text</span>
+                  <span className="text-xs font-bold hidden sm:block">Add Text</span>
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    addElement('replaceText');
-                  }}
-                  className="flex items-center gap-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
-                  title="Cover & Replace Text"
+                  onClick={() => addElement('replaceText')}
+                  className="flex items-center gap-1 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
+                  title="Manual Cover & Replace Box (good for scanned PDFs)"
                 >
-                  <Edit3 size={18} className="text-blue-500" />
-                  <span className="text-xs font-bold hidden sm:block">Replace</span>
+                  <Square size={16} className="text-blue-500" />
+                  <span className="text-xs font-bold hidden xl:block">Cover Box</span>
                 </button>
 
                 <div className="w-px h-6 bg-gray-300 mx-1" />
@@ -1185,7 +1674,7 @@ export default function EditPdf() {
                 />
                 <label
                   htmlFor="img-upload-tool"
-                  className="flex items-center gap-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
+                  className="flex items-center gap-1 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
                   title="Add Image"
                 >
                   <ImageIcon size={18} className="text-[#E5322D]" />
@@ -1193,12 +1682,12 @@ export default function EditPdf() {
                 </label>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  onClick={() => {
+                    commitActiveTextEdit();
                     setHasDrawnFreehand(false);
                     setShowDrawModal(true);
                   }}
-                  className="flex items-center gap-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
+                  className="flex items-center gap-1 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
                   title="Freehand Draw"
                 >
                   <PenTool size={18} className="text-[#E5322D]" />
@@ -1209,11 +1698,8 @@ export default function EditPdf() {
 
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    addElement('highlight');
-                  }}
-                  className="flex items-center gap-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
+                  onClick={() => addElement('highlight')}
+                  className="flex items-center gap-1 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
                   title="Highlight Box"
                 >
                   <Highlighter size={18} style={{ color: highlightColor }} />
@@ -1221,41 +1707,28 @@ export default function EditPdf() {
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    addElement('redact');
-                  }}
-                  className="flex items-center gap-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
+                  onClick={() => addElement('redact')}
+                  className="flex items-center gap-1 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
                   title="Visual Blackout Box"
                 >
-                  <Square size={18} className="text-black fill-black" />
+                  <Square size={17} className="text-black fill-black" />
                   <span className="text-xs font-bold hidden xl:block">Blackout</span>
                 </button>
-
-                <div className="w-px h-6 bg-gray-300 mx-1" />
-
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    addElement('rect');
-                  }}
-                  className="flex items-center gap-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
+                  onClick={() => addElement('rect')}
+                  className="flex items-center gap-1 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
                   title="Rectangle"
                 >
-                  <Square size={18} className="text-[#E5322D]" />
-                  <span className="text-xs font-bold hidden xl:block">Shape</span>
+                  <Square size={17} className="text-[#E5322D]" />
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    addElement('circle');
-                  }}
-                  className="flex items-center gap-1.5 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
+                  onClick={() => addElement('circle')}
+                  className="flex items-center gap-1 hover:bg-gray-100 dark:hover:bg-slate-700 p-2 rounded-lg text-gray-700 transition cursor-pointer"
                   title="Circle"
                 >
-                  <Circle size={18} className="text-[#E5322D]" />
+                  <Circle size={17} className="text-[#E5322D]" />
                 </button>
               </div>
 
@@ -1292,7 +1765,9 @@ export default function EditPdf() {
                   ) : (
                     <Save size={14} />
                   )}
-                  <span className="hidden sm:block">Export</span>
+                  <span className="hidden sm:block">
+                    Export{totalEditsCount > 0 ? ` (${totalEditsCount})` : ''}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -1305,6 +1780,30 @@ export default function EditPdf() {
                 </button>
               </div>
             </div>
+
+            {/* Helpful Context Banner */}
+            {editorMode === 'editText' && (
+              <div className="bg-blue-50 border-b border-blue-200 text-blue-900 text-xs px-4 py-1.5 flex items-center justify-between gap-2 shrink-0">
+                {isScanningText ? (
+                  <span className="flex items-center gap-2">
+                    <Loader2 size={13} className="animate-spin" /> Detecting editable text on page {currentPage}...
+                  </span>
+                ) : detectedRuns.length > 0 ? (
+                  <span>
+                    <strong>Edit Text Mode:</strong> Click directly on any line ({detectedRuns.length} detected) to edit or clear it.
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5">
+                    <AlertTriangle size={13} className="text-amber-600 shrink-0" />
+                    No selectable text found on this page (likely a scanned image PDF). Try{' '}
+                    <Link href="/ocr-pdf" className="underline font-bold">
+                      OCR PDF
+                    </Link>{' '}
+                    or use Cover Box / Add Text.
+                  </span>
+                )}
+              </div>
+            )}
 
             {errorMsg && (
               <div className="bg-red-50 border-b border-red-200 text-red-700 text-xs sm:text-sm px-4 py-2 flex items-center justify-between gap-2 shrink-0">
@@ -1324,7 +1823,7 @@ export default function EditPdf() {
             <div className="flex-grow flex flex-row overflow-hidden relative bg-[#E4E4E4] dark:bg-slate-900">
               {/* Left Thumbnail Rail */}
               <div
-                className={`w-32 sm:w-40 lg:w-48 bg-gray-100 border-r border-gray-300 p-4 flex-col items-center gap-4 overflow-y-auto shrink-0 z-10 ${
+                className={`w-32 sm:w-40 lg:w-44 bg-gray-100 border-r border-gray-300 p-4 flex-col items-center gap-4 overflow-y-auto shrink-0 z-10 ${
                   mobileView === 'pages' ? 'flex absolute inset-0 w-full z-40' : 'hidden lg:flex'
                 }`}
               >
@@ -1342,12 +1841,13 @@ export default function EditPdf() {
                   </div>
                 )}
 
-                {workerReady ? (
-                  <Document file={activeFile.url} onLoadSuccess={onDocumentLoadSuccess}>
-                    {Array.from({ length: numPages || 0 }, (_, i) => (
+                {workerReady && numPages ? (
+                  <Document file={activeFile.url}>
+                    {Array.from({ length: numPages }, (_, i) => (
                       <div
                         key={i}
                         onClick={() => {
+                          commitActiveTextEdit();
                           setCurrentPage(i + 1);
                           if (mobileView === 'pages') setMobileView('pdf');
                         }}
@@ -1379,21 +1879,24 @@ export default function EditPdf() {
                     ))}
                   </Document>
                 ) : (
-                  <p className="text-xs text-gray-500">Loading preview...</p>
+                  <p className="text-xs text-gray-500">Loading pages...</p>
                 )}
               </div>
 
-              {/* Center Document Canvas */}
+              {/* Center PDF Canvas */}
               <div
                 className={`flex-grow flex-col relative min-w-0 ${
                   mobileView === 'pdf' ? 'flex' : 'hidden lg:flex'
                 }`}
               >
-                {/* Floating Page Controls */}
+                {/* Page Navigation Pill */}
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-gray-900/85 backdrop-blur-sm text-white px-4 py-2 rounded-full flex items-center gap-4 z-30 shadow-lg">
                   <button
                     type="button"
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    onClick={() => {
+                      commitActiveTextEdit();
+                      setCurrentPage((p) => Math.max(1, p - 1));
+                    }}
                     aria-label="Previous page"
                     className="hover:text-[#E5322D] cursor-pointer"
                   >
@@ -1404,7 +1907,10 @@ export default function EditPdf() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setCurrentPage((p) => Math.min(numPages || 1, p + 1))}
+                    onClick={() => {
+                      commitActiveTextEdit();
+                      setCurrentPage((p) => Math.min(numPages || 1, p + 1));
+                    }}
                     aria-label="Next page"
                     className="hover:text-[#E5322D] cursor-pointer"
                   >
@@ -1414,16 +1920,21 @@ export default function EditPdf() {
 
                 <div
                   className="flex-grow overflow-auto p-3 sm:p-6 lg:p-8 text-center pb-24 lg:pb-16"
-                  onMouseDown={() => setActiveElementId(null)}
+                  onMouseDown={() => {
+                    commitActiveTextEdit();
+                    setActiveElementId(null);
+                  }}
                 >
                   <div
-                    className="relative shadow-2xl select-none overflow-hidden inline-block text-left"
+                    ref={pageContainerRef}
+                    className="relative shadow-2xl select-none overflow-visible inline-block text-left"
                     style={{ backgroundColor: '#ffffff' }}
                     onMouseDown={(e) => e.stopPropagation()}
                   >
                     {workerReady && (
                       <Document
                         file={activeFile.url}
+                        onLoadSuccess={onDocumentLoadSuccess}
                         loading={
                           <div className="p-10 text-gray-500 font-medium text-sm">
                             Loading Document...
@@ -1444,7 +1955,146 @@ export default function EditPdf() {
                       </Document>
                     )}
 
-                    {/* Draggable / Resizable Overlay Elements */}
+                    {/* LAYER 1: Clickable Existing PDF Text Runs (editText mode) */}
+                    {editorMode === 'editText' &&
+                      detectedRuns.map((run) => {
+                        if (editedRunIds.has(run.id)) return null;
+                        return (
+                          <button
+                            key={run.id}
+                            type="button"
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={(e) => handleClickTextRun(e, run)}
+                            title="Click to edit text"
+                            className="absolute z-10 border border-dashed border-blue-400/40 hover:border-blue-600 hover:bg-blue-500/10 rounded-[2px] cursor-text transition-colors p-0 bg-transparent"
+                            style={{
+                              left: `${run.x * zoom - 1}px`,
+                              top: `${run.y * zoom - 1}px`,
+                              width: `${Math.max(12, run.width * zoom + 2)}px`,
+                              height: `${Math.max(12, run.height * zoom + 2)}px`,
+                            }}
+                          />
+                        );
+                      })}
+
+                    {/* LAYER 2: Active & Committed Existing-Text Replacements */}
+                    {currentPageTextEdits.map((edit) => {
+                      const isActive = activeTextEditId === edit.id;
+                      const sameSize = Math.abs(edit.fontSize - edit.origFontSize) < 0.25;
+                      const topPos = sameSize
+                        ? (edit.baselineY - edit.fontSize * 0.9) * zoom
+                        : edit.y * zoom;
+
+                      return (
+                        <React.Fragment key={edit.id}>
+                          {/* Opaque background mask over original PDF glyphs */}
+                          <div
+                            className="absolute z-15 pointer-events-none"
+                            style={{
+                              left: `${(edit.x - 1.5) * zoom}px`,
+                              top: `${(edit.y - 1) * zoom}px`,
+                              width: `${(edit.width + 3) * zoom}px`,
+                              height: `${(edit.height + 2) * zoom}px`,
+                              backgroundColor: edit.bgColor || '#ffffff',
+                            }}
+                          />
+
+                          {isActive ? (
+                            <div
+                              onMouseDown={(e) => e.stopPropagation()}
+                              className="absolute z-30"
+                              style={{
+                                left: `${(edit.x - 2) * zoom}px`,
+                                top: `${(edit.y - 2) * zoom}px`,
+                              }}
+                            >
+                              <input
+                                type="text"
+                                autoFocus
+                                value={edit.value}
+                                onChange={(e) =>
+                                  updateTextEdit(edit.id, { value: e.target.value })
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === 'Escape') {
+                                    e.preventDefault();
+                                    commitActiveTextEdit();
+                                  }
+                                }}
+                                style={{
+                                  width: `${Math.max(
+                                    (edit.width + 18) * zoom,
+                                    (edit.value.length + 2) * edit.fontSize * zoom * 0.58
+                                  )}px`,
+                                  minHeight: `${(edit.height + 3) * zoom}px`,
+                                  fontSize: `${edit.fontSize * zoom}px`,
+                                  fontFamily: CSS_FONT_MAP[edit.fontFamily] || CSS_FONT_MAP.helvetica,
+                                  fontWeight: edit.isBold ? 'bold' : 'normal',
+                                  fontStyle: edit.isItalic ? 'italic' : 'normal',
+                                  color: edit.color,
+                                  backgroundColor: edit.bgColor || '#ffffff',
+                                  lineHeight: 1.15,
+                                }}
+                                className="px-0.5 border border-blue-600 ring-2 ring-blue-300/60 outline-none rounded-[2px] shadow-sm"
+                              />
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onClick={(e) => revertTextEdit(e, edit.id)}
+                                title="Revert to original text"
+                                className="absolute -top-3 -right-3 bg-white border border-gray-300 text-gray-700 hover:text-[#E5322D] rounded-full p-1 shadow cursor-pointer"
+                              >
+                                <RotateCcw size={11} />
+                              </button>
+                            </div>
+                          ) : (
+                            <div
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => handleClickTextRun(e, edit)}
+                              title="Click to re-edit text"
+                              className={`group absolute z-20 cursor-text whitespace-pre border border-dashed ${
+                                edit.value === ''
+                                  ? 'border-red-300 hover:border-red-500'
+                                  : 'border-blue-400/60 hover:border-blue-600'
+                              }`}
+                              style={{
+                                left: `${edit.x * zoom}px`,
+                                top: `${topPos}px`,
+                                minWidth: `${edit.width * zoom}px`,
+                                minHeight: `${edit.height * zoom}px`,
+                                fontSize: `${edit.fontSize * zoom}px`,
+                                fontFamily: CSS_FONT_MAP[edit.fontFamily] || CSS_FONT_MAP.helvetica,
+                                fontWeight: edit.isBold ? 'bold' : 'normal',
+                                fontStyle: edit.isItalic ? 'italic' : 'normal',
+                                color: edit.color,
+                                backgroundColor:
+                                  edit.value === '' ? 'transparent' : edit.bgColor || '#ffffff',
+                                lineHeight: 1.15,
+                              }}
+                            >
+                              {edit.value === '' ? (
+                                <span className="text-[10px] text-red-500 opacity-0 group-hover:opacity-100 px-1 font-sans">
+                                  (deleted)
+                                </span>
+                              ) : (
+                                edit.value
+                              )}
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onClick={(e) => revertTextEdit(e, edit.id)}
+                                title="Revert to original text"
+                                className="absolute -top-3 -right-3 bg-white border border-gray-300 text-gray-600 hover:text-[#E5322D] rounded-full p-1 opacity-0 group-hover:opacity-100 shadow cursor-pointer"
+                              >
+                                <RotateCcw size={11} />
+                              </button>
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+
+                    {/* LAYER 3: Draggable Overlay Elements (Add Text, Images, Shapes, Signatures) */}
                     {elements
                       .filter(
                         (el) =>
@@ -1495,6 +2145,7 @@ export default function EditPdf() {
                                 ? el.bgColor
                                 : undefined,
                             opacity: el.type === 'highlight' ? 0.5 : 1,
+                            pointerEvents: editorMode === 'editText' ? 'none' : 'auto',
                           }}
                         >
                           <button
@@ -1536,8 +2187,10 @@ export default function EditPdf() {
                               className="w-full h-full bg-transparent outline-none resize-none overflow-hidden px-1"
                               style={{
                                 fontSize: `${(Number(el.size) || 12) * zoom}px`,
+                                fontFamily: CSS_FONT_MAP[el.fontFamily] || CSS_FONT_MAP.helvetica,
                                 color: el.color,
                                 fontWeight: el.isBold ? 'bold' : 'normal',
+                                fontStyle: el.isItalic ? 'italic' : 'normal',
                                 lineHeight: '1.2',
                               }}
                             />
@@ -1568,7 +2221,7 @@ export default function EditPdf() {
                   </button>
                 </div>
 
-                <div className="p-4 overflow-y-auto flex-grow space-y-6">
+                <div className="p-4 overflow-y-auto flex-grow space-y-5">
                   {files.length > 1 && (
                     <div className="bg-gray-50 p-3 rounded-lg border border-gray-200">
                       <label
@@ -1581,6 +2234,7 @@ export default function EditPdf() {
                         id="active-file-select"
                         value={activeFileIndex}
                         onChange={(e) => {
+                          commitActiveTextEdit();
                           setActiveFileIndex(Number(e.target.value));
                           setActiveElementId(null);
                           setCurrentPage(1);
@@ -1596,44 +2250,84 @@ export default function EditPdf() {
                     </div>
                   )}
 
+                  {/* Active Mode Indicator */}
+                  <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 text-xs text-gray-700">
+                    <p className="font-bold text-gray-900 mb-1">
+                      Mode:{' '}
+                      <span className="text-[#E5322D]">
+                        {editorMode === 'editText' ? 'Edit Existing Text' : 'Add / Move Overlays'}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-gray-500 leading-relaxed">
+                      {editorMode === 'editText'
+                        ? 'Click any detected line on the PDF to edit or clear it inline.'
+                        : 'Click and drag placed items. Switch back to Edit Text to edit original PDF lines.'}
+                    </p>
+                  </div>
+
                   {/* Text Formatting */}
-                  <div className="bg-gray-50 p-3 rounded-lg border border-gray-200">
-                    <p className="text-xs font-bold text-gray-500 uppercase mb-3">
+                  <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 space-y-3">
+                    <p className="text-xs font-bold text-gray-500 uppercase">
                       Text Formatting
                     </p>
-                    <div className="flex items-center justify-between mb-4">
-                      <span className="text-sm font-bold text-gray-700">Bold Text</span>
+
+                    <div>
+                      <label
+                        htmlFor="font-family-select"
+                        className="block text-xs font-bold text-gray-700 mb-1"
+                      >
+                        Font Family
+                      </label>
+                      <select
+                        id="font-family-select"
+                        value={fontFamily}
+                        onChange={(e) => handlePropChange('fontFamily', e.target.value)}
+                        className="w-full border border-gray-300 rounded p-1.5 text-xs font-semibold bg-white outline-none"
+                      >
+                        <option value="helvetica">Helvetica / Sans-serif</option>
+                        <option value="times">Times Roman / Serif</option>
+                        <option value="courier">Courier / Monospace</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handlePropChange('isBold', !isBold)}
                         aria-pressed={isBold}
-                        className={`p-2 rounded transition-colors cursor-pointer ${
+                        className={`flex-1 py-1.5 rounded text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
                           isBold
                             ? 'bg-gray-800 text-white'
                             : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
                         }`}
                       >
-                        <Bold size={16} />
+                        <Bold size={14} /> Bold
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePropChange('isItalic', !isItalic)}
+                        aria-pressed={isItalic}
+                        className={`flex-1 py-1.5 rounded text-xs font-bold italic transition cursor-pointer ${
+                          isItalic
+                            ? 'bg-gray-800 text-white'
+                            : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                        }`}
+                      >
+                        I  Italic
                       </button>
                     </div>
 
                     <div>
-                      <div className="flex justify-between items-center mb-2">
-                        <span className="text-sm font-bold text-gray-700 flex items-center gap-1">
-                          <Type size={14} className="text-[#E5322D]" /> Size
-                        </span>
-                        <span className="text-xs font-bold text-gray-500">
-                          {textSize}px
-                        </span>
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-xs font-bold text-gray-700">Size</span>
+                        <span className="text-xs font-bold text-gray-500">{textSize}px</span>
                       </div>
                       <input
                         type="range"
-                        min="8"
+                        min="6"
                         max="72"
                         value={textSize}
-                        onChange={(e) =>
-                          handlePropChange('size', Number(e.target.value))
-                        }
+                        onChange={(e) => handlePropChange('size', Number(e.target.value))}
                         className="w-full accent-[#E5322D]"
                       />
                     </div>
@@ -1641,10 +2335,10 @@ export default function EditPdf() {
 
                   {/* Text / Shape Color */}
                   <div>
-                    <p className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    <p className="text-xs font-bold text-gray-800 mb-2 flex items-center gap-1.5">
                       <Palette size={14} className="text-[#E5322D]" /> Text / Shape Color
                     </p>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {TEXT_COLORS.map((c) => (
                         <button
                           key={c}
@@ -1652,38 +2346,45 @@ export default function EditPdf() {
                           onClick={() => handlePropChange('color', c)}
                           aria-label={`Select color ${c}`}
                           style={{ backgroundColor: c }}
-                          className={`w-7 h-7 rounded-full border border-gray-300 transition-transform cursor-pointer ${
-                            toolColor === c
-                              ? 'scale-110 ring-2 ring-offset-2 ring-gray-400 shadow-md'
-                              : 'hover:scale-105 shadow-sm'
+                          className={`w-6 h-6 rounded-full border border-gray-300 transition-transform cursor-pointer ${
+                            toolColor.toLowerCase() === c.toLowerCase()
+                              ? 'scale-110 ring-2 ring-offset-2 ring-gray-400'
+                              : 'hover:scale-105'
                           }`}
                         />
                       ))}
+                      <input
+                        type="color"
+                        value={toolColor}
+                        onChange={(e) => handlePropChange('color', e.target.value)}
+                        title="Custom text color"
+                        className="w-7 h-7 p-0 border border-gray-300 rounded cursor-pointer bg-white"
+                      />
                     </div>
                   </div>
 
-                  {/* Replace Box Background Color */}
+                  {/* Background Mask Color */}
                   <div>
-                    <p className="text-sm font-bold text-gray-800 mb-2 flex items-center gap-2">
-                      <Square size={14} className="text-[#E5322D]" /> Replace Box Background
+                    <p className="text-xs font-bold text-gray-800 mb-2 flex items-center gap-1.5">
+                      <Square size={14} className="text-[#E5322D]" /> Background Match Color
                     </p>
                     <div className="flex items-center gap-2">
                       <input
                         type="color"
                         value={boxBgColor}
                         onChange={(e) => handlePropChange('bgColor', e.target.value)}
-                        aria-label="Pick box background color"
-                        className="w-10 h-10 p-0 border border-gray-300 rounded cursor-pointer bg-white"
+                        aria-label="Pick background mask color"
+                        className="w-9 h-9 p-0 border border-gray-300 rounded cursor-pointer bg-white"
                       />
-                      <span className="text-xs font-medium text-gray-500">
-                        Match page paper color
+                      <span className="text-[11px] font-medium text-gray-500">
+                        Auto-sampled on click; tweak manually if needed
                       </span>
                     </div>
                   </div>
 
                   {/* Highlight Color */}
                   <div>
-                    <p className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    <p className="text-xs font-bold text-gray-800 mb-2 flex items-center gap-1.5">
                       <Highlighter size={14} className="text-[#E5322D]" /> Highlight Color
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -1693,56 +2394,66 @@ export default function EditPdf() {
                           type="button"
                           onClick={() => handlePropChange('highlightColor', c.hex)}
                           aria-label={`Highlight ${c.name}`}
-                          title={c.name}
                           style={{ backgroundColor: c.hex }}
-                          className={`w-7 h-7 rounded-sm border border-gray-200 transition-transform cursor-pointer ${
+                          className={`w-6 h-6 rounded-sm border border-gray-200 transition-transform cursor-pointer ${
                             highlightColor === c.hex
-                              ? 'scale-110 ring-2 ring-offset-2 ring-gray-400 shadow-md'
-                              : 'hover:scale-105 shadow-sm'
+                              ? 'scale-110 ring-2 ring-offset-2 ring-gray-400'
+                              : 'hover:scale-105'
                           }`}
                         />
                       ))}
                     </div>
                   </div>
 
+                  {/* Edits List Reset */}
+                  {currentPageTextEdits.length > 0 && (
+                    <div className="border-t border-gray-200 pt-4">
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-xs font-bold text-gray-500 uppercase">
+                          Page {currentPage} Text Edits ({currentPageTextEdits.length})
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTextEdits((prev) =>
+                              prev.filter(
+                                (item) =>
+                                  !(
+                                    item.page === currentPage &&
+                                    item.fileIndex === activeFileIndex
+                                  )
+                              )
+                            );
+                            setActiveTextEditId(null);
+                          }}
+                          className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                        >
+                          Revert Page
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Signature & Stamp Controls */}
-                  <div className="border-t border-gray-200 pt-5 space-y-2">
+                  <div className="border-t border-gray-200 pt-4 space-y-2">
                     <p className="text-xs font-bold text-gray-500 uppercase mb-2">
                       Signatures & Stamps
                     </p>
                     <button
                       type="button"
                       onClick={() => addElement('signature')}
-                      className="w-full bg-white border border-gray-300 text-gray-800 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 dark:hover:bg-slate-700 flex items-center justify-center gap-2 transition cursor-pointer"
+                      className="w-full bg-white border border-gray-300 text-gray-800 py-2 rounded-lg text-xs font-bold hover:bg-gray-50 dark:hover:bg-slate-700 flex items-center justify-center gap-2 transition cursor-pointer"
                     >
-                      <PenTool size={15} /> Add Signature
+                      <PenTool size={14} /> Add Signature
                     </button>
                     <button
                       type="button"
                       onClick={() => addElement('stamp')}
-                      className="w-full bg-white border border-gray-300 text-gray-800 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 dark:hover:bg-slate-700 flex items-center justify-center gap-2 transition cursor-pointer"
+                      className="w-full bg-white border border-gray-300 text-gray-800 py-2 rounded-lg text-xs font-bold hover:bg-gray-50 dark:hover:bg-slate-700 flex items-center justify-center gap-2 transition cursor-pointer"
                     >
-                      <Stamp size={15} /> Add Stamp
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHTab('Signature');
-                        setShowSignatureModal(true);
-                      }}
-                      className="w-full text-xs font-semibold text-[#E5322D] hover:underline py-1 cursor-pointer"
-                    >
-                      Configure Signature / Stamp
+                      <Stamp size={14} /> Add Stamp
                     </button>
                   </div>
-
-                  <p className="text-[11px] text-gray-500 leading-relaxed border-t border-gray-100 pt-4">
-                    Need password encryption? Export here, then open{' '}
-                    <Link href="/protect-pdf" className="text-[#E5322D] font-semibold hover:underline">
-                      Protect PDF
-                    </Link>
-                    .
-                  </p>
                 </div>
               </aside>
             </div>
@@ -1800,7 +2511,7 @@ export default function EditPdf() {
                 Your Edited PDF is Ready!
               </h2>
               <p className="text-sm sm:text-base text-gray-600 mb-7">
-                Your text, images, drawings, and visual annotations have been embedded into the PDF
+                Your text replacements, drawings, images, and annotations have been embedded
                 locally inside your browser.
               </p>
 
@@ -1830,8 +2541,8 @@ export default function EditPdf() {
                 <Link href="/compress-pdf" className="hover:text-[#E5322D] transition">
                   Compress PDF →
                 </Link>
-                <Link href="/redact-pdf" className="hover:text-[#E5322D] transition">
-                  Redact Sensitive Text →
+                <Link href="/pdf-to-word" className="hover:text-[#E5322D] transition">
+                  Convert to Word →
                 </Link>
               </div>
             </div>
