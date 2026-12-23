@@ -1,139 +1,95 @@
-import React, { useState } from 'react';
+import React from 'react';
 import Head from 'next/head';
-import { useRouter } from 'next/router';
+import Link from 'next/link';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-import { UploadCloud, FileText, X, ArrowRight, Settings, CheckCircle2 } from 'lucide-react';
-import { upload } from '@vercel/blob/client';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Home,
+  Sparkles,
+  Layers,
+  Eraser,
+  FileCode2,
+  FileSpreadsheet,
+  Scissors,
+} from 'lucide-react';
 
-export default function GenericToolPage() {
-  const router = useRouter();
-  const { tool } = router.query;
-  
-  const formattedToolName = tool 
-    ? tool.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') 
-    : 'PDF Tool';
+const POPULAR_TOOLS = [
+  { name: 'Merge PDF', href: '/merge-pdf', icon: Layers, color: 'text-red-500' },
+  { name: 'Split PDF', href: '/split-pdf', icon: Scissors, color: 'text-orange-500' },
+  { name: 'Excel to PDF', href: '/excel-to-pdf', icon: FileSpreadsheet, color: 'text-green-600' },
+  { name: 'AI Summarizer', href: '/ai-summarizer', icon: Sparkles, color: 'text-indigo-600' },
+  { name: 'PDF to Markdown', href: '/pdf-to-markdown', icon: FileCode2, color: 'text-gray-700' },
+  { name: 'Background Remover', href: '/background-remover', icon: Eraser, color: 'text-pink-600' },
+];
 
-  const [file, setFile] = useState(null);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [success, setSuccess] = useState(false);
-
-  const handleFileChange = (e) => {
-    const selectedFile = e.target.files[0];
-    if (selectedFile) {
-      setFile(selectedFile);
-      setSuccess(false);
-    }
-  };
-
-  const removeFile = () => {
-    setFile(null);
-    setSuccess(false);
-  }
-
-  const handleProcess = async () => {
-    if (!file) return;
-    setIsProcessing(true);
-
-    try {
-      const blob = await upload(file.name, file, { access: 'public', handleUploadUrl: '/api/upload' });
-
-      const response = await fetch('/api/master-convert', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: tool, fileUrl: blob.url }),
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        setSuccess(true);
-        if (data.downloadUrl) {
-          const link = document.createElement('a');
-          link.href = data.downloadUrl;
-          link.download = `MasterPdf_Result_${file.name}`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-        } else if (data.textResult) {
-          alert("AI Result:\n\n" + data.textResult);
-        }
-      } else {
-        alert("Error from server: " + data.error);
-        setSuccess(false);
-      }
-    } catch (error) {
-      console.error("API connection failed:", error);
-      alert("Failed to connect to the backend server.");
-      setSuccess(false);
-    }
-
-    setIsProcessing(false);
-  };
-
+export default function Custom404() {
   return (
-    <div className="min-h-screen flex flex-col font-sans bg-[#F5F5F7]">
+    <div className="min-h-screen flex flex-col font-sans bg-[#F5F5F7] text-gray-900">
       <Head>
-        <title>{formattedToolName} online - MasterPdf</title>
+        <title>Page Not Found (404) | MasterPdf</title>
+        <meta name="robots" content="noindex, follow" />
+        <meta
+          name="description"
+          content="The page you requested could not be found on MasterPdf. Browse our free online PDF, OCR, and AI document tools."
+        />
       </Head>
+
       <Navbar />
 
-      <main className="flex-grow flex flex-col items-center justify-center p-6 mt-16">
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-gray-900 mb-4 tracking-tight">{formattedToolName}</h1>
-          <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-            Easily perform {formattedToolName.toLowerCase()} operations securely with MasterPdf online tools.
+      <main className="flex-grow flex flex-col items-center justify-center px-4 sm:px-6 pt-28 pb-16">
+        <div className="w-full max-w-2xl bg-white border border-gray-200 rounded-2xl shadow-sm p-8 sm:p-10 text-center mb-10">
+          <div className="w-16 h-16 rounded-2xl bg-red-50 text-[#E5322D] flex items-center justify-center mx-auto mb-5">
+            <AlertTriangle size={34} />
+          </div>
+          <p className="text-sm font-bold tracking-widest text-[#E5322D] mb-2">
+            ERROR 404
           </p>
+          <h1 className="text-3xl sm:text-4xl font-black text-gray-900 mb-3 tracking-tight">
+            Page Not Found
+          </h1>
+          <p className="text-sm sm:text-base text-gray-600 mb-7 max-w-md mx-auto leading-relaxed">
+            The URL you opened does not exist or may have moved. Head back to the
+            homepage or jump straight into one of the popular tools below.
+          </p>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 bg-[#E5322D] hover:bg-red-700 text-white font-bold px-6 py-3 rounded-xl shadow-sm transition"
+          >
+            <Home size={18} />
+            Back to All Tools
+          </Link>
         </div>
 
-        <div className="w-full max-w-5xl bg-white rounded-2xl shadow-sm border border-gray-200 p-8 min-h-[450px] flex flex-col items-center justify-center relative">
-          {!file ? (
-            <div className="text-center w-full">
-              <input type="file" id="file-upload" onChange={handleFileChange} className="hidden" />
-              <label htmlFor="file-upload" className="cursor-pointer bg-[#E5322D] hover:bg-red-700 text-white text-xl font-bold py-6 px-12 rounded-xl inline-flex items-center gap-3 transition shadow-lg hover:shadow-xl transform hover:-translate-y-1">
-                <UploadCloud size={28} /> Select file for {formattedToolName}
-              </label>
-              <p className="mt-4 text-gray-400 text-sm">or drop file here</p>
-            </div>
-          ) : (
-            <div className="w-full h-full flex flex-col md:flex-row gap-8 items-start pt-4">
-              <div className="w-full md:w-1/2 flex flex-col items-center justify-center bg-gray-50 border border-gray-200 rounded-lg p-8 relative h-[350px]">
-                <button onClick={removeFile} className="absolute top-4 right-4 bg-white border border-gray-200 text-gray-500 hover:text-red-500 rounded-full p-2 shadow-sm transition">
-                  <X size={20} />
-                </button>
-                <FileText size={80} className="text-[#E5322D] mb-4 opacity-90" />
-                <p className="text-sm text-gray-800 font-bold text-center break-words w-full px-4 mt-4">{file.name}</p>
-                <p className="text-xs text-gray-500 mt-2">{(file.size / (1024 * 1024)).toFixed(2)} MB</p>
-              </div>
-
-              <div className="w-full md:w-1/2 flex flex-col h-[350px] justify-between">
-                <div>
-                  <h3 className="text-xl font-bold text-gray-900 mb-6 border-b pb-2">Ready to Process</h3>
-                  {success ? (
-                    <div className="bg-green-50 border border-green-200 p-4 rounded-xl flex items-center gap-3 text-green-700">
-                      <CheckCircle2 size={24} />
-                      <div>
-                        <p className="font-bold">Process Completed Successfully!</p>
-                        <p className="text-xs text-green-600 mt-0.5">Your file has been optimized using {formattedToolName}.</p>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-500 leading-relaxed bg-gray-50 p-4 rounded-lg">
-                      Your file is loaded and ready. Click the button below to execute <strong>{formattedToolName}</strong> securely.
-                    </p>
-                  )}
-                </div>
-
-                <div className="mt-6 flex justify-end">
-                   <button onClick={handleProcess} disabled={isProcessing || success} className="w-full flex items-center justify-center gap-2 px-8 py-4 rounded-xl text-white font-bold text-lg transition shadow-md bg-[#E5322D] hover:bg-red-700 hover:shadow-lg disabled:bg-gray-400">
-                     {isProcessing ? <><Settings className="animate-spin" size={24} /> Processing...</> : success ? <>Done Successfully</> : <>Execute {formattedToolName} <ArrowRight size={24} /></>}
-                   </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        <section aria-labelledby="popular-tools-heading" className="w-full max-w-4xl">
+          <h2
+            id="popular-tools-heading"
+            className="text-lg font-bold text-gray-900 mb-4 text-center"
+          >
+            Popular MasterPdf Tools
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+            {POPULAR_TOOLS.map((tool) => {
+              const Icon = tool.icon;
+              return (
+                <Link
+                  key={tool.href}
+                  href={tool.href}
+                  className="bg-white border border-gray-200 hover:border-[#E5322D] rounded-xl p-4 shadow-sm flex items-center justify-between gap-3 transition"
+                >
+                  <span className="flex items-center gap-2.5 text-sm font-semibold text-gray-900">
+                    <Icon size={18} className={`${tool.color} shrink-0`} />
+                    {tool.name}
+                  </span>
+                  <ArrowRight size={15} className="text-gray-400 shrink-0" />
+                </Link>
+              );
+            })}
+          </div>
+        </section>
       </main>
+
       <Footer />
     </div>
   );
