@@ -1,171 +1,403 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useTheme } from 'next-themes';
-import { Moon, Sun } from 'lucide-react'; // Ensure Moon and Sun are imported from lucide-react
-import { 
-  Menu, X, ChevronDown, 
-  Merge, Scissors, Minimize2, FileText, Presentation, 
-  FileSpreadsheet, PenTool, ImageIcon, FileSignature, Type, RotateCw, 
-  Globe, Unlock, Lock, Layers, FileDigit, Wrench, ListOrdered, 
- Scan, ScanText, SplitSquareHorizontal, Shield, Crop, FormInput, 
-  MessageSquare, Languages, FileCode2, FileMinus, FileOutput, Eraser 
+import { useSession, signIn, signOut } from 'next-auth/react';
+import {
+  Menu,
+  X,
+  ChevronDown,
+  Moon,
+  Sun,
+  Merge,
+  Scissors,
+  Minimize2,
+  FileText,
+  Presentation,
+  FileSpreadsheet,
+  PenTool,
+  ImageIcon,
+  FileSignature,
+  Type,
+  RotateCw,
+  Globe,
+  Unlock,
+  Lock,
+  Layers,
+  FileDigit,
+  Wrench,
+  ListOrdered,
+  Scan,
+  ScanText,
+  SplitSquareHorizontal,
+  Shield,
+  Crop,
+  FormInput,
+  MessageSquare,
+  Languages,
+  FileCode2,
+  Eraser,
 } from 'lucide-react';
 
-import { useSession, signIn, signOut } from "next-auth/react"; // NAYA IMPORT 
+const CONVERT_TO_PDF = [
+  { href: '/jpg-to-pdf', label: 'JPG to PDF', icon: ImageIcon, color: 'text-yellow-500' },
+  { href: '/word-to-pdf', label: 'Word to PDF', icon: FileText, color: 'text-blue-500' },
+  { href: '/powerpoint-to-pdf', label: 'PowerPoint to PDF', icon: Presentation, color: 'text-orange-400' },
+  { href: '/excel-to-pdf', label: 'Excel to PDF', icon: FileSpreadsheet, color: 'text-green-400' },
+  { href: '/html-to-pdf', label: 'HTML to PDF', icon: Globe, color: 'text-blue-400' },
+];
+
+const CONVERT_FROM_PDF = [
+  { href: '/pdf-to-jpg', label: 'PDF to JPG', icon: ImageIcon, color: 'text-yellow-600' },
+  { href: '/pdf-to-word', label: 'PDF to Word', icon: FileText, color: 'text-blue-600' },
+  { href: '/pdf-to-powerpoint', label: 'PDF to PowerPoint', icon: Presentation, color: 'text-orange-600' },
+  { href: '/pdf-to-excel', label: 'PDF to Excel', icon: FileSpreadsheet, color: 'text-green-500' },
+  { href: '/pdf-to-pdfa', label: 'PDF to PDF/A', icon: FileDigit, color: 'text-teal-600' },
+];
+
+// 6 desktop columns covering all 32 valid tool routes (zero broken or duplicate URLs)
+const MEGA_MENU_COLUMNS = [
+  [
+    {
+      heading: 'ORGANIZE PDF',
+      items: [
+        { href: '/merge-pdf', label: 'Merge PDF', icon: Merge, color: 'text-red-500' },
+        { href: '/split-pdf', label: 'Split / Extract PDF', icon: Scissors, color: 'text-orange-500' },
+        { href: '/organize-pdf', label: 'Organize / Remove Pages', icon: Layers, color: 'text-orange-700' },
+        { href: '/scan-to-pdf', label: 'Scan to PDF', icon: Scan, color: 'text-orange-500' },
+      ],
+    },
+    {
+      heading: 'PDF INTELLIGENCE',
+      items: [
+        { href: '/ai-summarizer', label: 'AI Summarizer', icon: MessageSquare, color: 'text-indigo-600' },
+        { href: '/translate-pdf', label: 'Translate PDF', icon: Languages, color: 'text-blue-500' },
+        { href: '/pdf-to-markdown', label: 'PDF to Markdown', icon: FileCode2, color: 'text-gray-700' },
+        { href: '/background-remover', label: 'Background Remover', icon: Eraser, color: 'text-pink-600' },
+      ],
+    },
+  ],
+  [
+    {
+      heading: 'OPTIMIZE PDF',
+      items: [
+        { href: '/compress-pdf', label: 'Compress PDF', icon: Minimize2, color: 'text-green-600' },
+        { href: '/repair-pdf', label: 'Repair PDF', icon: Wrench, color: 'text-green-700' },
+        { href: '/ocr-pdf', label: 'OCR PDF', icon: ScanText, color: 'text-blue-600' },
+      ],
+    },
+  ],
+  [
+    {
+      heading: 'CONVERT TO PDF',
+      items: CONVERT_TO_PDF,
+    },
+  ],
+  [
+    {
+      heading: 'CONVERT FROM PDF',
+      items: CONVERT_FROM_PDF,
+    },
+  ],
+  [
+    {
+      heading: 'EDIT PDF',
+      items: [
+        { href: '/rotate-pdf', label: 'Rotate PDF', icon: RotateCw, color: 'text-purple-600' },
+        { href: '/page-numbers', label: 'Add page numbers', icon: ListOrdered, color: 'text-red-600' },
+        { href: '/watermark', label: 'Add watermark', icon: Type, color: 'text-pink-600' },
+        { href: '/crop-pdf', label: 'Crop PDF', icon: Crop, color: 'text-pink-500' },
+        { href: '/edit-pdf', label: 'Edit PDF', icon: PenTool, color: 'text-red-400' },
+        { href: '/pdf-forms', label: 'PDF Forms', icon: FormInput, color: 'text-purple-500' },
+      ],
+    },
+  ],
+  [
+    {
+      heading: 'PDF SECURITY',
+      items: [
+        { href: '/unlock-pdf', label: 'Unlock PDF', icon: Unlock, color: 'text-gray-500' },
+        { href: '/protect-pdf', label: 'Protect PDF', icon: Lock, color: 'text-blue-800' },
+        { href: '/sign-pdf', label: 'Sign PDF', icon: FileSignature, color: 'text-blue-700' },
+        { href: '/redact-pdf', label: 'Redact PDF', icon: Shield, color: 'text-gray-800' },
+        { href: '/compare-pdf', label: 'Compare PDF', icon: SplitSquareHorizontal, color: 'text-indigo-500' },
+      ],
+    },
+  ],
+];
+
+const MOBILE_TOOL_GROUPS = MEGA_MENU_COLUMNS.flat();
+
+function ToolLinkList({ items, onItemClick, compact = false }) {
+  return (
+    <ul className={`space-y-1 ${compact ? 'ml-1' : ''}`}>
+      {items.map((item) => {
+        const Icon = item.icon;
+        return (
+          <li key={item.href}>
+            <Link
+              href={item.href}
+              onClick={onItemClick}
+              className={`flex items-center rounded-lg font-medium text-gray-800 transition-colors hover:bg-gray-200 dark:hover:bg-slate-800 ${
+                compact ? 'gap-2 p-2 text-[13px]' : 'gap-3 p-2 text-[14px]'
+              }`}
+            >
+              <Icon size={compact ? 16 : 18} className={`${item.color} shrink-0`} />
+              <span>{item.label}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function UserAvatar({ user, sizeClass = 'w-8 h-8' }) {
+  if (user?.image) {
+    return (
+      <img
+        src={user.image}
+        alt={user.name || 'User profile'}
+        referrerPolicy="no-referrer"
+        className={`${sizeClass} rounded-full border border-gray-300 object-cover`}
+      />
+    );
+  }
+  const initial = (user?.name || user?.email || 'U').charAt(0).toUpperCase();
+  return (
+    <div
+      className={`${sizeClass} rounded-full bg-[#E5322D] text-white flex items-center justify-center font-bold text-sm`}
+      aria-hidden="true"
+    >
+      {initial}
+    </div>
+  );
+}
 
 export default function Navbar() {
-  const { data: session } = useSession(); // NAYA HOOK
+  const { data: session } = useSession();
+  const { resolvedTheme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [activeDropdown, setActiveDropdown] = useState(null); 
-  const [mobileConvertOpen, setMobileConvertOpen] = useState(false); 
+  const [activeDropdown, setActiveDropdown] = useState(null);
+  const [mobileConvertOpen, setMobileConvertOpen] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
-  const { theme, setTheme } = useTheme(); // 🔥 NAYA HOOK
-  const [mounted, setMounted] = useState(false); // 🔥 NAYA STATE
 
-  // 🔥 Hydration error bachane ke liye
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  useEffect(() => {
-    if (isSidebarOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = 'auto';
-    }
-  }, [isSidebarOpen]);
+  const closeAllMenus = useCallback(() => {
+    setActiveDropdown(null);
+    setIsSidebarOpen(false);
+    setMobileConvertOpen(false);
+    setMobileToolsOpen(false);
+  }, []);
 
-  const toggleSidebar = (open) => {
+  const toggleSidebar = useCallback((open) => {
     setIsSidebarOpen(open);
     if (open) {
-      setActiveDropdown(null); 
+      setActiveDropdown(null);
     } else {
       setMobileConvertOpen(false);
       setMobileToolsOpen(false);
     }
-  };
+  }, []);
 
-  const closeSidebar = () => toggleSidebar(false);
+  const closeSidebar = useCallback(() => toggleSidebar(false), [toggleSidebar]);
+
+  // Lock body scroll when mobile sidebar is open (with clean unmount restore)
+  useEffect(() => {
+    if (!isSidebarOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isSidebarOpen]);
+
+  // Close menus on Escape key
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') closeAllMenus();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [closeAllMenus]);
+
+  const isDark = resolvedTheme === 'dark';
 
   return (
     <>
-      <nav className="flex items-center justify-between px-6 bg-white border-b border-gray-200 shadow-sm fixed w-full top-0 z-40 h-[72px]">
-        
-        {/* Left side: Logo & Menu Button */}
-        <div className="flex items-center gap-6 h-full">
-          
-          <button 
-            onClick={() => toggleSidebar(true)} 
-            className={`md:hidden text-gray-700 hover:text-gray-900 transition-transform duration-500 ease-in-out ${isSidebarOpen ? 'rotate-180 opacity-0' : 'rotate-0 opacity-100'}`}
+      <nav
+        aria-label="Primary navigation"
+        className="flex items-center justify-between px-4 sm:px-6 bg-white border-b border-gray-200 shadow-sm fixed w-full top-0 z-40 h-[72px]"
+      >
+        {/* Left side: Logo & Desktop Links */}
+        <div className="flex items-center gap-4 sm:gap-6 h-full">
+          <button
+            type="button"
+            onClick={() => toggleSidebar(true)}
+            aria-label="Open menu"
+            aria-expanded={isSidebarOpen}
+            className={`md:hidden text-gray-700 hover:text-gray-900 transition-transform duration-300 cursor-pointer ${
+              isSidebarOpen ? 'rotate-90 opacity-0' : 'rotate-0 opacity-100'
+            }`}
           >
             <Menu size={26} />
           </button>
 
-          <Link href="/">
-            <div className="flex items-center gap-2 cursor-pointer">
-              <div className="w-8 h-8 bg-[#E5322D] rounded flex items-center justify-center text-white font-bold text-xl shadow-sm">
-                M
-              </div>
-              <span className="text-xl font-bold text-gray-900 tracking-tight">
-                MASTER<span className="text-[#E5322D]">PDF</span>
-              </span>
+          <Link href="/" onClick={closeAllMenus} className="flex items-center gap-2 shrink-0">
+            <div className="w-8 h-8 bg-[#E5322D] rounded flex items-center justify-center text-white font-bold text-xl shadow-sm">
+              M
             </div>
+            <span className="text-xl font-bold text-gray-900 tracking-tight">
+              MASTER<span className="text-[#E5322D]">PDF</span>
+            </span>
           </Link>
 
-          {/* Desktop Links */}
-          <div className="hidden md:flex items-center h-full ml-6 font-semibold text-sm text-gray-700">
-            <Link href="/merge-pdf" className="px-3 h-full flex items-center hover:text-[#E5322D] cursor-pointer transition-colors duration-200">
+          {/* Desktop Navigation Links */}
+          <div className="hidden md:flex items-center h-full ml-4 font-semibold text-sm text-gray-700">
+            <Link
+              href="/merge-pdf"
+              className="px-3 h-full flex items-center hover:text-[#E5322D] transition-colors"
+            >
               MERGE PDF
             </Link>
-            <Link href="/split-pdf" className="px-3 h-full flex items-center hover:text-[#E5322D] cursor-pointer transition-colors duration-200">
+            <Link
+              href="/split-pdf"
+              className="px-3 h-full flex items-center hover:text-[#E5322D] transition-colors"
+            >
               SPLIT PDF
             </Link>
-            <Link href="/compress-pdf" className="px-3 h-full flex items-center hover:text-[#E5322D] cursor-pointer transition-colors duration-200">
+            <Link
+              href="/compress-pdf"
+              className="px-3 h-full flex items-center hover:text-[#E5322D] transition-colors"
+            >
               COMPRESS PDF
             </Link>
 
-            {/* CONVERT PDF DESKTOP DROPDOWN */}
-            <div 
+            {/* Desktop: CONVERT PDF Dropdown */}
+            <div
               className="relative h-full flex items-center"
               onMouseEnter={() => setActiveDropdown('convert')}
               onMouseLeave={() => setActiveDropdown(null)}
             >
               <button
-                onClick={() => setActiveDropdown(prev => prev === 'convert' ? null : 'convert')}
-                className={`px-3 h-full flex items-center gap-1 bg-transparent border-none cursor-pointer transition-colors duration-200 ${activeDropdown === 'convert' ? 'text-[#E5322D]' : 'hover:text-[#E5322D]'}`}
+                type="button"
+                aria-haspopup="true"
+                aria-expanded={activeDropdown === 'convert'}
+                onClick={() =>
+                  setActiveDropdown((prev) => (prev === 'convert' ? null : 'convert'))
+                }
+                className={`px-3 h-full flex items-center gap-1 bg-transparent border-none cursor-pointer transition-colors ${
+                  activeDropdown === 'convert' ? 'text-[#E5322D]' : 'hover:text-[#E5322D]'
+                }`}
               >
-                CONVERT PDF <ChevronDown size={16} className={`transition-transform duration-200 ${activeDropdown === 'convert' ? 'rotate-180' : ''}`} />
+                CONVERT PDF
+                <ChevronDown
+                  size={16}
+                  className={`transition-transform duration-200 ${
+                    activeDropdown === 'convert' ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
 
               {activeDropdown === 'convert' && (
-                <div className="absolute top-full left-1/2 -translate-x-1/2 bg-white shadow-[0_10px_40px_rgba(0,0,0,0.1)] border border-gray-100 rounded-b-xl p-8 w-[600px] flex gap-12 z-50 cursor-default">
+                <div className="absolute top-full left-1/2 -translate-x-1/2 bg-white shadow-[0_10px_40px_rgba(0,0,0,0.12)] border border-gray-100 rounded-b-xl p-6 w-[560px] flex gap-10 z-50">
                   <div className="flex-1">
-                    <h4 className="text-gray-400 font-bold text-xs tracking-wider mb-4">CONVERT TO PDF</h4>
-                    <ul className="space-y-1">
-                      <li><Link href="/jpg-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><ImageIcon size={20} className="text-yellow-500"/> JPG to PDF</Link></li>
-                      <li><Link href="/word-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><FileText size={20} className="text-blue-500"/> WORD to PDF</Link></li>
-                      <li><Link href="/powerpoint-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><Presentation size={20} className="text-orange-400"/> POWERPOINT to PDF</Link></li>
-                      <li><Link href="/excel-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><FileSpreadsheet size={20} className="text-green-400"/> EXCEL to PDF</Link></li>
-                      <li><Link href="/html-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><Globe size={20} className="text-blue-400"/> HTML to PDF</Link></li>
-                    </ul>
+                    <p className="text-gray-400 font-bold text-xs tracking-wider mb-3">
+                      CONVERT TO PDF
+                    </p>
+                    <ToolLinkList
+                      items={CONVERT_TO_PDF}
+                      onItemClick={() => setActiveDropdown(null)}
+                    />
                   </div>
                   <div className="flex-1">
-                    <h4 className="text-gray-400 font-bold text-xs tracking-wider mb-4">CONVERT FROM PDF</h4>
-                    <ul className="space-y-1">
-                      <li><Link href="/pdf-to-jpg" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><ImageIcon size={20} className="text-yellow-600"/> PDF to JPG</Link></li>
-                      <li><Link href="/pdf-to-word" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><FileText size={20} className="text-blue-600"/> PDF to WORD</Link></li>
-                      <li><Link href="/pdf-to-powerpoint" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><Presentation size={20} className="text-orange-600"/> PDF to POWERPOINT</Link></li>
-                      <li><Link href="/pdf-to-excel" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><FileSpreadsheet size={20} className="text-green-500"/> PDF to EXCEL</Link></li>
-                      <li><Link href="/pdf-to-pdfa" className="flex items-center gap-3 text-[14px] text-gray-800 font-medium hover:bg-gray-50 p-2 rounded-lg transition-colors"><FileDigit size={20} className="text-teal-600"/> PDF to PDF/A</Link></li>
-                    </ul>
+                    <p className="text-gray-400 font-bold text-xs tracking-wider mb-3">
+                      CONVERT FROM PDF
+                    </p>
+                    <ToolLinkList
+                      items={CONVERT_FROM_PDF}
+                      onItemClick={() => setActiveDropdown(null)}
+                    />
                   </div>
                 </div>
               )}
             </div>
 
-            {/* ALL PDF TOOLS DESKTOP DROPDOWN */}
-            <div 
+            {/* Desktop: ALL PDF TOOLS Mega Menu Trigger */}
+            <div
               className="relative h-full flex items-center"
               onMouseEnter={() => setActiveDropdown('allTools')}
               onMouseLeave={() => setActiveDropdown(null)}
             >
               <button
-                onClick={() => setActiveDropdown(prev => prev === 'allTools' ? null : 'allTools')}
-                className={`px-3 h-full flex items-center gap-1 bg-transparent border-none cursor-pointer transition-colors duration-200 ${activeDropdown === 'allTools' ? 'text-[#E5322D]' : 'hover:text-[#E5322D]'}`}
+                type="button"
+                aria-haspopup="true"
+                aria-expanded={activeDropdown === 'allTools'}
+                onClick={() =>
+                  setActiveDropdown((prev) => (prev === 'allTools' ? null : 'allTools'))
+                }
+                className={`px-3 h-full flex items-center gap-1 bg-transparent border-none cursor-pointer transition-colors ${
+                  activeDropdown === 'allTools' ? 'text-[#E5322D]' : 'hover:text-[#E5322D]'
+                }`}
               >
-                ALL PDF TOOLS <ChevronDown size={16} className={`transition-transform duration-200 ${activeDropdown === 'allTools' ? 'rotate-180' : ''}`} />
+                ALL PDF TOOLS
+                <ChevronDown
+                  size={16}
+                  className={`transition-transform duration-200 ${
+                    activeDropdown === 'allTools' ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
             </div>
           </div>
         </div>
 
-       {/* 🔥 RIGHT SIDE: AUTHENTICATION BUTTONS & DARK MODE 🔥 */}
-        <div className="flex items-center gap-4">
-          
-          {/* DARK MODE TOGGLE BUTTON */}
+        {/* Right side: Dark Mode Toggle & Auth */}
+        <div className="flex items-center gap-3 sm:gap-4">
           {mounted && (
-            <button 
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="p-2 rounded-full bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 transition"
-              title="Toggle Dark Mode"
+            <button
+              type="button"
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="p-2 rounded-full bg-gray-100 hover:bg-gray-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition cursor-pointer"
             >
-              {theme === 'dark' ? <Sun size={20} className="text-yellow-400" /> : <Moon size={20} className="text-gray-700" />}
+              {isDark ? (
+                <Sun size={20} className="text-yellow-400" />
+              ) : (
+                <Moon size={20} className="text-gray-700" />
+              )}
             </button>
           )}
 
           {!session ? (
             <>
-              <button onClick={() => signIn('google')} className="hidden md:block text-gray-700 font-bold hover:text-gray-900 transition dark:text-gray-200 dark:hover:text-white">
+              <button
+                type="button"
+                onClick={() => signIn('google')}
+                className="hidden md:block text-gray-700 font-bold hover:text-gray-900 transition cursor-pointer"
+              >
                 Login
               </button>
-              <button onClick={() => signIn('google')} className="hidden md:block bg-[#E5322D] hover:bg-red-700 text-white font-bold py-2 px-5 rounded-md transition shadow-sm hover:shadow-md">
+              <button
+                type="button"
+                onClick={() => signIn('google')}
+                className="hidden md:block bg-[#E5322D] hover:bg-red-700 text-white font-bold py-2 px-5 rounded-md transition shadow-sm hover:shadow-md cursor-pointer"
+              >
                 Sign up
               </button>
             </>
           ) : (
             <div className="hidden md:flex items-center gap-3">
-              <img src={session.user.image} alt="Profile" className="w-8 h-8 rounded-full border border-gray-300" />
-              <button onClick={() => signOut()} className="text-gray-700 font-bold hover:text-[#E5322D] transition text-sm dark:text-gray-200 dark:hover:text-white">
+              <UserAvatar user={session.user} />
+              <button
+                type="button"
+                onClick={() => signOut()}
+                className="text-gray-700 font-bold hover:text-[#E5322D] transition text-sm cursor-pointer"
+              >
                 Logout
               </button>
             </div>
@@ -173,255 +405,193 @@ export default function Navbar() {
         </div>
       </nav>
 
-      {/* DESKTOP ALL PDF TOOLS MEGA MENU */}
-      <div 
-        className={`fixed top-[72px] left-0 w-full bg-[#F5F5F7] shadow-[0_15px_30px_rgba(0,0,0,0.1)] border-t border-gray-200 z-30 transition-all duration-300 origin-top overflow-hidden ${activeDropdown === 'allTools' ? 'opacity-100 max-h-[800px] visible' : 'opacity-0 max-h-0 invisible'}`}
+      {/* Desktop: ALL PDF TOOLS Mega Menu */}
+      <div
+        className={`hidden md:block fixed top-[72px] left-0 w-full bg-[#F5F5F7] shadow-[0_15px_30px_rgba(0,0,0,0.12)] border-t border-gray-200 z-30 transition-all duration-300 origin-top overflow-hidden ${
+          activeDropdown === 'allTools'
+            ? 'opacity-100 max-h-[800px] visible'
+            : 'opacity-0 max-h-0 invisible'
+        }`}
         onMouseEnter={() => setActiveDropdown('allTools')}
         onMouseLeave={() => setActiveDropdown(null)}
       >
-        <div className="max-w-[1400px] mx-auto p-10 grid grid-cols-6 gap-6 cursor-default">
-          {/* Col 1 */}
-          <div>
-            <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-4">ORGANIZE PDF</h4>
-            <ul className="space-y-1">
-              <li><Link href="/merge-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Merge size={18} className="text-red-500"/> Merge PDF</Link></li>
-              <li><Link href="/split-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Scissors size={18} className="text-orange-500"/> Split PDF</Link></li>
-              <li><Link href="/remove-pages" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FileMinus size={18} className="text-red-400"/> Remove pages</Link></li>
-              <li><Link href="/extract-pages" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FileOutput size={18} className="text-orange-400"/> Extract pages</Link></li>
-              <li><Link href="/organize-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Layers size={18} className="text-orange-700"/> Organize PDF</Link></li>
-              <li><Link href="/scan-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Scan size={18} className="text-orange-500"/> Scan to PDF</Link></li>
-            </ul>
-           <h4 className="text-gray-500 font-bold text-xs tracking-wider mt-8 mb-4">PDF INTELLIGENCE</h4>
-            <ul className="space-y-1">
-              <li><Link href="/ai-summarizer" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><MessageSquare size={18} className="text-indigo-600"/> AI Summarizer</Link></li>
-              <li><Link href="/translate-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Languages size={18} className="text-blue-500"/> Translate PDF</Link></li>
-              <li><Link href="/pdf-to-markdown" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FileCode2 size={18} className="text-gray-700"/> PDF to Markdown</Link></li>
-              <li><Link href="/background-remover" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Eraser size={18} className="text-pink-600"/> Background Remover</Link></li>
-            </ul>
-          </div>
-          {/* Col 2 */}
-          <div>
-            <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-4">OPTIMIZE PDF</h4>
-            <ul className="space-y-1">
-              <li><Link href="/compress-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Minimize2 size={18} className="text-green-600"/> Compress PDF</Link></li>
-              <li><Link href="/repair-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Wrench size={18} className="text-green-700"/> Repair PDF</Link></li>
-              <li><Link href="/ocr-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><ScanText size={18} className="text-blue-600"/> OCR PDF</Link></li>
-            </ul>
-          </div>
-          {/* Col 3 */}
-          <div>
-            <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-4">CONVERT TO PDF</h4>
-            <ul className="space-y-1">
-              <li><Link href="/jpg-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><ImageIcon size={18} className="text-yellow-500"/> JPG to PDF</Link></li>
-              <li><Link href="/word-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FileText size={18} className="text-blue-500"/> WORD to PDF</Link></li>
-              <li><Link href="/powerpoint-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Presentation size={18} className="text-orange-400"/> POWERPOINT to PDF</Link></li>
-              <li><Link href="/excel-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FileSpreadsheet size={18} className="text-green-400"/> EXCEL to PDF</Link></li>
-              <li><Link href="/html-to-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Globe size={18} className="text-blue-400"/> HTML to PDF</Link></li>
-            </ul>
-          </div>
-          {/* Col 4 */}
-          <div>
-            <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-4">CONVERT FROM PDF</h4>
-            <ul className="space-y-1">
-              <li><Link href="/pdf-to-jpg" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><ImageIcon size={18} className="text-yellow-600"/> PDF to JPG</Link></li>
-              <li><Link href="/pdf-to-word" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FileText size={18} className="text-blue-600"/> PDF to WORD</Link></li>
-              <li><Link href="/pdf-to-powerpoint" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Presentation size={18} className="text-orange-600"/> PDF to POWERPOINT</Link></li>
-              <li><Link href="/pdf-to-excel" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FileSpreadsheet size={18} className="text-green-500"/> PDF to EXCEL</Link></li>
-              <li><Link href="/pdf-to-pdfa" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FileDigit size={18} className="text-teal-600"/> PDF to PDF/A</Link></li>
-            </ul>
-          </div>
-          {/* Col 5 */}
-          <div>
-            <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-4">EDIT PDF</h4>
-            <ul className="space-y-1">
-              <li><Link href="/rotate-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><RotateCw size={18} className="text-purple-600"/> Rotate PDF</Link></li>
-              <li><Link href="/add-page-numbers" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><ListOrdered size={18} className="text-red-600"/> Add page numbers</Link></li>
-              <li><Link href="/add-watermark" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Type size={18} className="text-pink-600"/> Add watermark</Link></li>
-              <li><Link href="/crop-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Crop size={18} className="text-pink-500"/> Crop PDF</Link></li>
-              <li><Link href="/edit-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><PenTool size={18} className="text-red-400"/> Edit PDF</Link></li>
-              <li><Link href="/pdf-forms" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FormInput size={18} className="text-purple-500"/> PDF Forms</Link></li>
-            </ul>
-          </div>
-          {/* Col 6 */}
-          <div>
-            <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-4">PDF SECURITY</h4>
-            <ul className="space-y-1">
-              <li><Link href="/unlock-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Unlock size={18} className="text-gray-500"/> Unlock PDF</Link></li>
-              <li><Link href="/protect-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Lock size={18} className="text-blue-800"/> Protect PDF</Link></li>
-              <li><Link href="/sign-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><FileSignature size={18} className="text-blue-700"/> Sign PDF</Link></li>
-              <li><Link href="/redact-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><Shield size={18} className="text-gray-800"/> Redact PDF</Link></li>
-              <li><Link href="/compare-pdf" className="flex items-center gap-3 text-[14px] text-gray-900 font-medium hover:bg-gray-200 p-2 rounded-lg transition"><SplitSquareHorizontal size={18} className="text-indigo-500"/> Compare PDF</Link></li>
-            </ul>
-          </div>
+        <div className="max-w-[1400px] mx-auto p-8 xl:p-10 grid grid-cols-6 gap-6">
+          {MEGA_MENU_COLUMNS.map((column, colIdx) => (
+            <div key={colIdx}>
+              {column.map((group, grpIdx) => (
+                <div key={group.heading} className={grpIdx > 0 ? 'mt-7' : ''}>
+                  <p className="text-gray-500 font-bold text-xs tracking-wider mb-3">
+                    {group.heading}
+                  </p>
+                  <ToolLinkList
+                    items={group.items}
+                    onItemClick={() => setActiveDropdown(null)}
+                  />
+                </div>
+              ))}
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* --- MOBILE SIDEBAR --- */}
-      <div 
-        className={`fixed inset-0 bg-black/60 backdrop-blur-sm z-50 transition-opacity duration-500 md:hidden ${isSidebarOpen ? 'opacity-100 visible' : 'opacity-0 invisible'}`}
+      {/* Mobile Sidebar Overlay */}
+      <div
+        className={`fixed inset-0 bg-black/60 backdrop-blur-sm z-50 transition-opacity duration-300 md:hidden ${
+          isSidebarOpen ? 'opacity-100 visible' : 'opacity-0 invisible'
+        }`}
         onClick={closeSidebar}
+        aria-hidden="true"
       />
-      <div 
-        className={`fixed top-0 right-0 h-[100dvh] w-3/4 max-w-[280px] bg-[#F8F9FA] shadow-[-15px_0_30px_rgba(0,0,0,0.15)] z-50 flex flex-col transform transition-transform duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] md:hidden ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}
+
+      {/* Mobile Sidebar Drawer */}
+      <aside
+        aria-label="Mobile navigation menu"
+        className={`fixed top-0 right-0 h-[100dvh] w-3/4 max-w-[290px] bg-[#F8F9FA] shadow-[-15px_0_30px_rgba(0,0,0,0.15)] z-50 flex flex-col transform transition-transform duration-300 ease-in-out md:hidden ${
+          isSidebarOpen ? 'translate-x-0' : 'translate-x-full'
+        }`}
       >
         <div className="flex items-center justify-between p-5 bg-white border-b border-gray-200 shadow-sm">
           <span className="font-bold text-gray-800 tracking-wider text-sm">MENU</span>
-          <button 
-            onClick={closeSidebar} 
-            className="text-gray-500 hover:text-[#E5322D] p-1 rounded-full hover:bg-red-50 transition-colors"
+          <button
+            type="button"
+            onClick={closeSidebar}
+            aria-label="Close menu"
+            className="text-gray-500 hover:text-[#E5322D] p-1 rounded-full hover:bg-red-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
-            <X size={26} className={`transform transition-all duration-700 ease-in-out ${isSidebarOpen ? 'rotate-90' : '-rotate-90'}`} />
+            <X size={24} />
           </button>
         </div>
 
-        <div className="flex flex-col gap-2 p-4 flex-1 overflow-y-auto pb-10">
-          
-          {/* Basic Links */}
-          <Link href="/merge-pdf" onClick={closeSidebar} className="p-3 rounded-lg hover:bg-white hover:shadow-sm transition-all font-semibold text-gray-700 hover:text-[#E5322D]">MERGE PDF</Link>
-          <Link href="/split-pdf" onClick={closeSidebar} className="p-3 rounded-lg hover:bg-white hover:shadow-sm transition-all font-semibold text-gray-700 hover:text-[#E5322D]">SPLIT PDF</Link>
-          <Link href="/compress-pdf" onClick={closeSidebar} className="p-3 rounded-lg hover:bg-white hover:shadow-sm transition-all font-semibold text-gray-700 hover:text-[#E5322D]">COMPRESS PDF</Link>
+        <div className="flex flex-col gap-1.5 p-4 flex-1 overflow-y-auto pb-10">
+          <Link
+            href="/merge-pdf"
+            onClick={closeSidebar}
+            className="p-3 rounded-lg hover:bg-white dark:hover:bg-slate-800 transition font-semibold text-gray-700 hover:text-[#E5322D]"
+          >
+            MERGE PDF
+          </Link>
+          <Link
+            href="/split-pdf"
+            onClick={closeSidebar}
+            className="p-3 rounded-lg hover:bg-white dark:hover:bg-slate-800 transition font-semibold text-gray-700 hover:text-[#E5322D]"
+          >
+            SPLIT PDF
+          </Link>
+          <Link
+            href="/compress-pdf"
+            onClick={closeSidebar}
+            className="p-3 rounded-lg hover:bg-white dark:hover:bg-slate-800 transition font-semibold text-gray-700 hover:text-[#E5322D]"
+          >
+            COMPRESS PDF
+          </Link>
 
-          {/* MOBILE: CONVERT PDF Accordion */}
-          <div className="border-b border-gray-100">
-            <button 
+          {/* Mobile: CONVERT PDF Accordion */}
+          <div className="border-b border-gray-200 pb-1">
+            <button
+              type="button"
+              aria-expanded={mobileConvertOpen}
               onClick={() => {
-                setMobileConvertOpen(!mobileConvertOpen);
-                if (mobileToolsOpen) setMobileToolsOpen(false); // Close the other accordion
+                setMobileConvertOpen((prev) => !prev);
+                setMobileToolsOpen(false);
               }}
-              className="p-3 w-full flex items-center justify-between rounded-lg hover:bg-white hover:shadow-sm transition-all font-semibold text-gray-700 hover:text-[#E5322D]"
+              className="p-3 w-full flex items-center justify-between rounded-lg hover:bg-white dark:hover:bg-slate-800 transition font-semibold text-gray-700 hover:text-[#E5322D] cursor-pointer"
             >
               <span>CONVERT PDF</span>
-              <ChevronDown size={16} className={`transition-transform duration-200 ${mobileConvertOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown
+                size={16}
+                className={`transition-transform duration-200 ${
+                  mobileConvertOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
-            
+
             {mobileConvertOpen && (
-              <div className="px-4 pb-4 bg-[#F5F5F7] border-t border-gray-100 mt-1 rounded-lg">
-                <h4 className="text-gray-400 font-bold text-xs tracking-wider mt-3 mb-2">CONVERT TO PDF</h4>
-                <ul className="space-y-1">
-                  <li><Link href="/jpg-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><ImageIcon size={16} className="text-yellow-500"/> JPG to PDF</Link></li>
-                  <li><Link href="/word-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileText size={16} className="text-blue-500"/> WORD to PDF</Link></li>
-                  <li><Link href="/powerpoint-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Presentation size={16} className="text-orange-400"/> POWERPOINT to PDF</Link></li>
-                  <li><Link href="/excel-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileSpreadsheet size={16} className="text-green-400"/> EXCEL to PDF</Link></li>
-                  <li><Link href="/html-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Globe size={16} className="text-blue-400"/> HTML to PDF</Link></li>
-                </ul>
-                <h4 className="text-gray-400 font-bold text-xs tracking-wider mt-4 mb-2">CONVERT FROM PDF</h4>
-                <ul className="space-y-1">
-                  <li><Link href="/pdf-to-jpg" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><ImageIcon size={16} className="text-yellow-600"/> PDF to JPG</Link></li>
-                  <li><Link href="/pdf-to-word" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileText size={16} className="text-blue-600"/> PDF to WORD</Link></li>
-                  <li><Link href="/pdf-to-powerpoint" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Presentation size={16} className="text-orange-600"/> PDF to POWERPOINT</Link></li>
-                  <li><Link href="/pdf-to-excel" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileSpreadsheet size={16} className="text-green-500"/> PDF to EXCEL</Link></li>
-                  <li><Link href="/pdf-to-pdfa" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileDigit size={16} className="text-teal-600"/> PDF to PDF/A</Link></li>
-                </ul>
+              <div className="px-3 pb-3 bg-[#F5F5F7] border-t border-gray-100 mt-1 rounded-lg">
+                <p className="text-gray-400 font-bold text-xs tracking-wider mt-3 mb-2">
+                  CONVERT TO PDF
+                </p>
+                <ToolLinkList items={CONVERT_TO_PDF} onItemClick={closeSidebar} compact />
+                <p className="text-gray-400 font-bold text-xs tracking-wider mt-4 mb-2">
+                  CONVERT FROM PDF
+                </p>
+                <ToolLinkList items={CONVERT_FROM_PDF} onItemClick={closeSidebar} compact />
               </div>
             )}
           </div>
 
-          {/* MOBILE: ALL TOOLS Accordion */}
-          <div className="border-b border-gray-100">
-            <button 
+          {/* Mobile: ALL PDF TOOLS Accordion */}
+          <div className="border-b border-gray-200 pb-1">
+            <button
+              type="button"
+              aria-expanded={mobileToolsOpen}
               onClick={() => {
-                setMobileToolsOpen(!mobileToolsOpen);
-                if (mobileConvertOpen) setMobileConvertOpen(false); // Close the other accordion
+                setMobileToolsOpen((prev) => !prev);
+                setMobileConvertOpen(false);
               }}
-              className="p-3 w-full flex items-center justify-between rounded-lg hover:bg-white hover:shadow-sm transition-all font-semibold text-gray-700 hover:text-[#E5322D]"
+              className="p-3 w-full flex items-center justify-between rounded-lg hover:bg-white dark:hover:bg-slate-800 transition font-semibold text-gray-700 hover:text-[#E5322D] cursor-pointer"
             >
               <span>ALL PDF TOOLS</span>
-              <ChevronDown size={16} className={`transition-transform duration-200 ${mobileToolsOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown
+                size={16}
+                className={`transition-transform duration-200 ${
+                  mobileToolsOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
-            
+
             {mobileToolsOpen && (
-              <div className="px-4 pb-4 bg-[#F5F5F7] border-t border-gray-100 mt-1 rounded-lg max-h-[55vh] overflow-y-auto">
-                 <div className="py-1">
-                   <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-2 mt-2">ORGANIZE PDF</h4>
-                   <ul className="space-y-1 ml-1">
-                      <li><Link href="/merge-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Merge size={16} className="text-red-500"/> Merge PDF</Link></li>
-                      <li><Link href="/split-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Scissors size={16} className="text-orange-500"/> Split PDF</Link></li>
-                      <li><Link href="/remove-pages" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileMinus size={16} className="text-red-400"/> Remove pages</Link></li>
-                      <li><Link href="/extract-pages" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileOutput size={16} className="text-orange-400"/> Extract pages</Link></li>
-                      <li><Link href="/organize-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Layers size={16} className="text-orange-700"/> Organize PDF</Link></li>
-                      <li><Link href="/scan-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Scan size={16} className="text-orange-500"/> Scan to PDF</Link></li>
-                   </ul>
-                  <h4 className="text-gray-500 font-bold text-xs tracking-wider mt-4 mb-2">PDF INTELLIGENCE</h4>
-                   <ul className="space-y-1 ml-1">
-                      <li><Link href="/ai-summarizer" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><MessageSquare size={16} className="text-indigo-600"/> AI Summarizer</Link></li>
-                      <li><Link href="/translate-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Languages size={16} className="text-blue-500"/> Translate PDF</Link></li>
-                      <li><Link href="/pdf-to-markdown" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileCode2 size={16} className="text-gray-700"/> PDF to Markdown</Link></li>
-                      <li><Link href="/background-remover" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Eraser size={16} className="text-pink-600"/> Background Remover</Link></li>
-                   </ul>
-                 </div>
-                 <div className="py-1">
-                   <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-2 mt-2">OPTIMIZE PDF</h4>
-                   <ul className="space-y-1 ml-1">
-                      <li><Link href="/compress-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Minimize2 size={16} className="text-green-600"/> Compress PDF</Link></li>
-                      <li><Link href="/repair-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Wrench size={16} className="text-green-700"/> Repair PDF</Link></li>
-                      <li><Link href="/ocr-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><ScanText size={16} className="text-blue-600"/> OCR PDF</Link></li>
-                   </ul>
-                 </div>
-                 <div className="py-1">
-                   <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-2 mt-2">CONVERT TO PDF</h4>
-                   <ul className="space-y-1 ml-1">
-                      <li><Link href="/jpg-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><ImageIcon size={16} className="text-yellow-500"/> JPG to PDF</Link></li>
-                      <li><Link href="/word-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileText size={16} className="text-blue-500"/> WORD to PDF</Link></li>
-                      <li><Link href="/powerpoint-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Presentation size={16} className="text-orange-400"/> POWERPOINT to PDF</Link></li>
-                      <li><Link href="/excel-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileSpreadsheet size={16} className="text-green-400"/> EXCEL to PDF</Link></li>
-                      <li><Link href="/html-to-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Globe size={16} className="text-blue-400"/> HTML to PDF</Link></li>
-                   </ul>
-                 </div>
-                 <div className="py-1">
-                   <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-2 mt-2">CONVERT FROM PDF</h4>
-                   <ul className="space-y-1 ml-1">
-                      <li><Link href="/pdf-to-jpg" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><ImageIcon size={16} className="text-yellow-600"/> PDF to JPG</Link></li>
-                      <li><Link href="/pdf-to-word" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileText size={16} className="text-blue-600"/> PDF to WORD</Link></li>
-                      <li><Link href="/pdf-to-powerpoint" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Presentation size={16} className="text-orange-600"/> PDF to POWERPOINT</Link></li>
-                      <li><Link href="/pdf-to-excel" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileSpreadsheet size={16} className="text-green-500"/> PDF to EXCEL</Link></li>
-                      <li><Link href="/pdf-to-pdfa" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileDigit size={16} className="text-teal-600"/> PDF to PDF/A</Link></li>
-                   </ul>
-                 </div>
-                 <div className="py-1">
-                   <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-2 mt-2">EDIT PDF</h4>
-                   <ul className="space-y-1 ml-1">
-                      <li><Link href="/rotate-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><RotateCw size={16} className="text-purple-600"/> Rotate PDF</Link></li>
-                      <li><Link href="/add-page-numbers" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><ListOrdered size={16} className="text-red-600"/> Add page numbers</Link></li>
-                      <li><Link href="/add-watermark" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Type size={16} className="text-pink-600"/> Add watermark</Link></li>
-                      <li><Link href="/crop-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Crop size={16} className="text-pink-500"/> Crop PDF</Link></li>
-                      <li><Link href="/edit-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><PenTool size={16} className="text-red-400"/> Edit PDF</Link></li>
-                      <li><Link href="/pdf-forms" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FormInput size={16} className="text-purple-500"/> PDF Forms</Link></li>
-                   </ul>
-                 </div>
-                 <div className="py-1">
-                   <h4 className="text-gray-500 font-bold text-xs tracking-wider mb-2 mt-2">PDF SECURITY</h4>
-                   <ul className="space-y-1 ml-1">
-                      <li><Link href="/unlock-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Unlock size={16} className="text-gray-500"/> Unlock PDF</Link></li>
-                      <li><Link href="/protect-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Lock size={16} className="text-blue-800"/> Protect PDF</Link></li>
-                      <li><Link href="/sign-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><FileSignature size={16} className="text-blue-700"/> Sign PDF</Link></li>
-                      <li><Link href="/redact-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><Shield size={16} className="text-gray-800"/> Redact PDF</Link></li>
-                      <li><Link href="/compare-pdf" onClick={closeSidebar} className="flex items-center gap-2 text-[13px] text-gray-800 font-medium p-2 hover:bg-gray-200 rounded-md"><SplitSquareHorizontal size={16} className="text-indigo-500"/> Compare PDF</Link></li>
-                   </ul>
-                 </div>
+              <div className="px-3 pb-3 bg-[#F5F5F7] border-t border-gray-100 mt-1 rounded-lg max-h-[55vh] overflow-y-auto">
+                {MOBILE_TOOL_GROUPS.map((group) => (
+                  <div key={group.heading} className="pt-2">
+                    <p className="text-gray-500 font-bold text-xs tracking-wider mb-2 mt-1">
+                      {group.heading}
+                    </p>
+                    <ToolLinkList items={group.items} onItemClick={closeSidebar} compact />
+                  </div>
+                ))}
               </div>
             )}
           </div>
 
-          <div className="flex flex-col gap-3 mt-6 pt-6 border-t border-gray-200 px-2">
+          {/* Mobile Auth Buttons */}
+          <div className="flex flex-col gap-3 mt-5 pt-5 border-t border-gray-200 px-1">
             {!session ? (
               <>
-                <button onClick={() => signIn('google')} className="w-full text-center text-gray-700 font-bold bg-white border border-gray-300 py-3 rounded-lg hover:bg-gray-50 transition-shadow">Login</button>
-                <button onClick={() => signIn('google')} className="w-full text-center bg-[#E5322D] text-white font-bold py-3 rounded-lg hover:bg-red-700 shadow-md transition-shadow">Sign up</button>
+                <button
+                  type="button"
+                  onClick={() => signIn('google')}
+                  className="w-full text-center text-gray-700 font-bold bg-white border border-gray-300 py-3 rounded-lg hover:bg-gray-50 dark:hover:bg-slate-800 transition cursor-pointer"
+                >
+                  Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => signIn('google')}
+                  className="w-full text-center bg-[#E5322D] text-white font-bold py-3 rounded-lg hover:bg-red-700 shadow-md transition cursor-pointer"
+                >
+                  Sign up
+                </button>
               </>
             ) : (
               <div className="flex flex-col items-center gap-3 w-full">
-                <div className="flex items-center gap-3 justify-center w-full bg-white border border-gray-200 py-3 rounded-lg">
-                  <img src={session.user.image} alt="Profile" className="w-8 h-8 rounded-full" />
-                  <span className="font-bold text-gray-800 text-sm truncate">{session.user.name}</span>
+                <div className="flex items-center gap-3 justify-center w-full bg-white border border-gray-200 py-3 px-3 rounded-lg">
+                  <UserAvatar user={session.user} />
+                  <span className="font-bold text-gray-800 text-sm truncate">
+                    {session.user?.name || session.user?.email}
+                  </span>
                 </div>
-                <button onClick={() => signOut()} className="w-full text-center bg-gray-100 text-gray-700 border border-gray-300 font-bold py-3 rounded-lg hover:bg-gray-200 hover:text-red-600 transition-colors">
+                <button
+                  type="button"
+                  onClick={() => signOut()}
+                  className="w-full text-center bg-gray-100 text-gray-700 border border-gray-300 font-bold py-3 rounded-lg hover:bg-gray-200 dark:hover:bg-slate-800 hover:text-red-600 transition-colors cursor-pointer"
+                >
                   Logout
                 </button>
               </div>
             )}
           </div>
         </div>
-      </div>
+      </aside>
     </>
   );
 }
