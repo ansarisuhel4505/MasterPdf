@@ -1,902 +1,1077 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { CSS } from '@dnd-kit/utilities'; 
+import React, { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
-import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-import { PDFDocument, degrees, rgb } from 'pdf-lib';
-import { pdfjs } from 'react-pdf';
-// Import minimal CSS for react-pdf to prevent default styling issues
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
-
 import { upload } from '@vercel/blob/client';
 import JSZip from 'jszip';
-import { 
-  UploadCloud, FileText, X, ArrowRight, Settings, 
-  Image as ImageIcon, Layers, RotateCw, Copy, Trash2,
-  ChevronDown, ChevronUp, Sun, Moon, History, Undo, Redo, 
-  Palette, ZoomIn, ZoomOut, File as FileIcon, Sparkles
+import {
+  UploadCloud,
+  FileSpreadsheet,
+  X,
+  ArrowRight,
+  Settings,
+  Download,
+  CheckCircle2,
+  Trash2,
+  Plus,
+  ChevronDown,
+  ChevronUp,
+  History,
+  Lock,
+  Layers,
+  ShieldCheck,
+  Loader2,
+  AlertTriangle,
+  Globe,
+  RefreshCw,
+  FileText,
+  Copy,
+  Check,
+  Minimize2,
 } from 'lucide-react';
-import {
-  DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors
-} from '@dnd-kit/core';
-import {
-  SortableContext, useSortable, arrayMove, rectSortingStrategy
-} from '@dnd-kit/sortable';
 
-// Dynamic imports for react-pdf to prevent SSR hydration errors
-const Document = dynamic(() => import('react-pdf').then((mod) => mod.Document), { ssr: false });
-const Page = dynamic(() => import('react-pdf').then((mod) => mod.Page), { ssr: false });
-
-// 🔥 STABLE WORKER CONFIGURATION
-pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB (matches /api/upload limit)
+const PAGE_URL = 'https://pdftools.suhelansari.tech/excel-to-pdf';
+const STORAGE_KEY = 'masterpdf_excel_to_pdf_history';
 
 const translations = {
   en: {
-    mergeTitle: "Merge PDF",
-    mergeDesc: "Combine, reorder, insert images/blanks, add metadata and download as a single PDF or ZIP.",
-    selectPdf: "Select PDF files",
-    addPdf: "Add PDF",
-    addImage: "Insert Image",
-    addBlank: "Insert Blank",
-    proSettings: "Pro Settings",
-    outputFormat: "Output Format",
-    downloadZip: "Download as ZIP",
-    compressOutput: "Compress Output (Reduce size)",
-    pageRange: "Page Range (e.g., 1-5, 8)",
-    pageThumbnails: "Page Thumbnails",
-    dragPages: "Drag & Drop pages to reorder",
-    rotate: "Rotate",
-    duplicate: "Duplicate",
-    delete: "Delete",
-    zoomIn: "Zoom In",
-    zoomOut: "Zoom Out",
-    pageBackground: "Page Background",
-    watermark: "Watermark Text",
-    password: "Password",
-    confirmPassword: "Confirm Password",
-    headerText: "Header Text",
-    footerText: "Footer Text",
-    pageSize: "Page Size",
-    aiOptimize: "AI Smart Optimization",
-    aiSummary: "AI Summary",
-    aiFilename: "AI Suggested Filename",
-    tableOfContents: "Auto Table of Contents",
-    pdfaCompliance: "PDF/A Compliance",
-    history: "History",
-    clearHistory: "Clear History"
+    title: 'Convert Excel to PDF',
+    subtitle:
+      'Turn .xlsx and .xls spreadsheets into clean, print-ready PDF files in seconds. Customize page size, orientation, watermarks, or merge multiple workbooks.',
+    selectFiles: 'Select Excel files',
+    dropHint: 'or drag and drop .xlsx / .xls files here (up to 100 MB each)',
+    addMore: 'Add more files',
+    clearAll: 'Clear all',
+    options: 'Conversion Options',
+    pageSize: 'Page Size',
+    defaultSize: 'Default (from sheet)',
+    orientation: 'Orientation',
+    defaultOrientation: 'Default',
+    portrait: 'Portrait',
+    landscape: 'Landscape',
+    mergeLabel: 'Merge all Excel files into one PDF',
+    compressLabel: 'Compress output PDF',
+    advanced: 'Security & Watermark',
+    passwordLabel: 'Password Protect PDF (optional)',
+    passwordPlaceholder: 'Enter password (min 4 chars)',
+    confirmPasswordLabel: 'Confirm Password',
+    confirmPasswordPlaceholder: 'Re-enter password',
+    watermarkLabel: 'Watermark Text (optional)',
+    watermarkPlaceholder: 'e.g., CONFIDENTIAL',
+    watermarkPosition: 'Watermark Position',
+    watermarkColor: 'Color',
+    watermarkSize: 'Font Size',
+    watermarkOpacity: 'Opacity (%)',
+    multiFileNote:
+      'Password, watermark, and compression apply to single-file output or when "Merge all Excel files into one PDF" is enabled.',
+    convertBtn: 'Convert to PDF',
+    uploading: 'Uploading',
+    converting: 'Converting spreadsheets to PDF...',
+    successTitle: 'Your Excel file(s) are ready!',
+    downloadPdf: 'Download PDF',
+    downloadAllZip: 'Download All as ZIP',
+    copyLink: 'Copy Share Link',
+    copied: 'Link Copied',
+    convertAnother: 'Convert More Files',
+    history: 'Recent Conversions',
+    clearHistory: 'Clear',
   },
   hi: {
-    mergeTitle: "PDF मर्ज करें",
-    mergeDesc: "कई फ़ाइलों को मिलाएं, पुनः क्रमबद्ध करें, छवियाँ/रिक्त पृष्ठ जोड़ें, और एक PDF या ZIP के रूप में डाउनलोड करें।",
-    selectPdf: "PDF फ़ाइलें चुनें",
-    addPdf: "PDF जोड़ें",
-    addImage: "छवि जोड़ें",
-    addBlank: "रिक्त जोड़ें",
-    proSettings: "प्रो सेटिंग्स",
-    outputFormat: "आउटपुट फॉर्मेट",
-    downloadZip: "ZIP डाउनलोड करें",
-    compressOutput: "आउटपुट संपीड़ित करें (आकार घटाएं)",
-    pageRange: "पृष्ठ रेंज (जैसे 1-5, 8)",
-    pageThumbnails: "पृष्ठ थंबनेल",
-    dragPages: "पुनः क्रमबद्ध करने के लिए पृष्ठ खींचें और छोड़ें",
-    rotate: "घुमाएँ",
-    duplicate: "डुप्लिकेट करें",
-    delete: "हटाएँ",
-    zoomIn: "ज़ूम इन",
-    zoomOut: "ज़ूम आउट",
-    pageBackground: "पृष्ठ पृष्ठभूमि",
-    watermark: "वॉटरमार्क टेक्स्ट",
-    password: "पासवर्ड",
-    confirmPassword: "पासवर्ड की पुष्टि करें",
-    headerText: "हेडर टेक्स्ट",
-    footerText: "फुटर टेक्स्ट",
-    pageSize: "पृष्ठ आकार",
-    aiOptimize: "AI स्मार्ट अनुकूलन",
-    aiSummary: "AI सारांश",
-    aiFilename: "AI सुझाया गया फ़ाइलनाम",
-    tableOfContents: "स्वचालित विषय-सूची",
-    pdfaCompliance: "PDF/A अनुपालन",
-    history: "इतिहास",
-    clearHistory: "इतिहास साफ़ करें"
-  }
+    title: 'Excel को PDF में बदलें',
+    subtitle:
+      'अपनी .xlsx और .xls स्प्रेडशीट को कुछ सेकंड में साफ, प्रिंट-रेडी PDF में बदलें। पेज साइज़, ओरिएंटेशन, वॉटरमार्क सेट करें या कई फ़ाइलों को एक PDF में मर्ज करें।',
+    selectFiles: 'Excel फ़ाइलें चुनें',
+    dropHint: 'या .xlsx / .xls फ़ाइलें यहाँ ड्रैग और ड्रॉप करें (अधिकतम 100 MB)',
+    addMore: 'और फ़ाइलें जोड़ें',
+    clearAll: 'सभी हटाएं',
+    options: 'कन्वर्शन विकल्प',
+    pageSize: 'पेज साइज़',
+    defaultSize: 'डिफ़ॉल्ट (शीट के अनुसार)',
+    orientation: 'ओरिएंटेशन',
+    defaultOrientation: 'डिफ़ॉल्ट',
+    portrait: 'पोर्ट्रेट (खड़ा)',
+    landscape: 'लैंडस्केप (आड़ा)',
+    mergeLabel: 'सभी Excel फ़ाइलों को एक PDF में मर्ज करें',
+    compressLabel: 'आउटपुट PDF को कंप्रेस करें',
+    advanced: 'पासवर्ड और वॉटरमार्क',
+    passwordLabel: 'PDF पासवर्ड सुरक्षा (वैकल्पिक)',
+    passwordPlaceholder: 'पासवर्ड दर्ज करें (कम से कम 4 अक्षर)',
+    confirmPasswordLabel: 'पासवर्ड की पुष्टि करें',
+    confirmPasswordPlaceholder: 'पासवर्ड दोबारा दर्ज करें',
+    watermarkLabel: 'वॉटरमार्क टेक्स्ट (वैकल्पिक)',
+    watermarkPlaceholder: 'जैसे: CONFIDENTIAL',
+    watermarkPosition: 'वॉटरमार्क स्थिति',
+    watermarkColor: 'रंग',
+    watermarkSize: 'फ़ॉन्ट साइज़',
+    watermarkOpacity: 'अपारदर्शिता (%)',
+    multiFileNote:
+      'पासवर्ड, वॉटरमार्क और कम्प्रेशन एक फ़ाइल या "सभी Excel फ़ाइलों को एक PDF में मर्ज करें" विकल्प चालू होने पर ही लागू होते हैं।',
+    convertBtn: 'PDF में बदलें',
+    uploading: 'अपलोड हो रहा है',
+    converting: 'स्प्रेडशीट PDF में बदली जा रही हैं...',
+    successTitle: 'आपकी PDF फ़ाइलें तैयार हैं!',
+    downloadPdf: 'PDF डाउनलोड करें',
+    downloadAllZip: 'सभी को ZIP में डाउनलोड करें',
+    copyLink: 'शेयर लिंक कॉपी करें',
+    copied: 'लिंक कॉपी हुआ',
+    convertAnother: 'और फ़ाइलें कन्वर्ट करें',
+    history: 'हाल के कन्वर्शन',
+    clearHistory: 'साफ़ करें',
+  },
 };
 
-// 🔥 FIX: SortablePage ko main component ke BAHAR define kiya gaya hai
-// Taaki React isko baar baar destroy karke "Loading..." loop mein na fasaye.
-const SortablePage = ({ page, zoomLevel, rotatePageById, duplicatePage, removePage, setPageBg, t }) => {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: page.id });
-  
-  const style = {
-    transform: CSS.Transform.toString(transform), 
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-    touchAction: 'none', 
-    zIndex: isDragging ? 50 : 1
-  };
+const FAQS = [
+  {
+    q: 'Which Excel file formats are supported?',
+    a: 'You can upload both modern Excel workbooks (.xlsx) and legacy spreadsheets (.xls), up to 100 MB per file.',
+  },
+  {
+    q: 'Can I convert multiple Excel spreadsheets into a single PDF?',
+    a: 'Yes. Upload two or more Excel files and keep "Merge all Excel files into one PDF" checked to combine them in order into one PDF document, or uncheck it to download them separately or as a ZIP archive.',
+  },
+  {
+    q: 'How do I prevent wide columns from getting cut off?',
+    a: 'Switch Page Orientation to Landscape or pick a larger Page Size such as Legal or A3 before converting so wide spreadsheet tables fit comfortably across the page.',
+  },
+  {
+    q: 'How are my Excel files processed?',
+    a: 'Uploaded spreadsheets are transferred temporarily to cloud storage so the server-side conversion engine can render Excel formulas, formatting, and multi-sheet layouts accurately into PDF.',
+  },
+];
 
-  return (
-    <div ref={setNodeRef} style={style} {...attributes} {...listeners} className={`relative bg-white border rounded-lg shadow-sm hover:shadow-md p-2 ${isDragging ? 'ring-2 ring-indigo-400' : ''}`}>
-      <div style={{ width: zoomLevel, height: zoomLevel * 1.3, overflow: 'hidden', position: 'relative' }}>
-        <Document 
-          file={page.file} 
-          loading={<div className="flex items-center justify-center h-full text-xs text-gray-400">Loading...</div>}
-          error={<div className="flex items-center justify-center h-full text-xs text-red-500 font-bold p-1 text-center">Failed</div>}
-        >
-          <Page pageNumber={page.pageNumber} width={zoomLevel} renderTextLayer={false} renderAnnotationLayer={false} />
-        </Document>
-        
-        {page.backgroundColor !== '#ffffff' && (
-          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: page.backgroundColor, opacity: 0.3 }} />
-        )}
-      </div>
-      
-      <div className="flex justify-between items-center mt-2">
-        <button onClick={() => rotatePageById(page.id)} className="text-gray-500 hover:text-blue-600 p-1" title={t.rotate}><RotateCw size={14} /></button>
-        <button onClick={() => duplicatePage(page.id)} className="text-gray-500 hover:text-green-600 p-1" title={t.duplicate}><Copy size={14} /></button>
-        <button onClick={() => removePage(page.id)} className="text-gray-500 hover:text-red-600 p-1" title={t.delete}><Trash2 size={14} /></button>
-        <label className="text-gray-500 hover:text-purple-600 p-1 cursor-pointer" title={t.pageBackground}>
-          <input type="color" value={page.backgroundColor} onChange={(e) => setPageBg(page.id, e.target.value)} className="sr-only" />
-          <Palette size={14} />
-        </label>
-      </div>
-      <span className="absolute top-1 left-1 text-[10px] bg-gray-100 px-1 rounded shadow">{page.pageNumber}</span>
-    </div>
-  );
+const RELATED_TOOLS = [
+  { name: 'PDF to Excel', href: '/pdf-to-excel', desc: 'Extract tables back into editable XLSX.' },
+  { name: 'Word to PDF', href: '/word-to-pdf', desc: 'Convert DOC and DOCX files cleanly.' },
+  { name: 'PowerPoint to PDF', href: '/powerpoint-to-pdf', desc: 'Save PPTX slides as shareable PDFs.' },
+  { name: 'Merge PDF', href: '/merge-pdf', desc: 'Combine multiple PDF documents in order.' },
+  { name: 'Compress PDF', href: '/compress-pdf', desc: 'Shrink PDF size for email or uploads.' },
+  { name: 'Protect PDF', href: '/protect-pdf', desc: 'Encrypt any PDF with a password.' },
+];
+
+const jsonLdSchema = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'SoftwareApplication',
+      name: 'MasterPdf Excel to PDF Converter',
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Any (Web Browser)',
+      url: PAGE_URL,
+      description:
+        'Free online Excel to PDF converter supporting .xlsx and .xls workbooks with page size, orientation, merge, watermark, compression, and password options.',
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+      publisher: {
+        '@type': 'Organization',
+        name: 'MasterPdf',
+        url: 'https://pdftools.suhelansari.tech',
+      },
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: FAQS.map((item) => ({
+        '@type': 'Question',
+        name: item.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.a,
+        },
+      })),
+    },
+  ],
 };
 
-export default function MergePdf() {
-  const [items, setItems] = useState([]); 
-  const [pages, setPages] = useState([]); 
-  const [isProcessing, setIsProcessing] = useState(false);
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function getBaseName(filename) {
+  return filename.replace(/\.[^/.]+$/, '') || 'spreadsheet';
+}
+
+function isValidExcelFile(file) {
+  const lower = file.name.toLowerCase();
+  return lower.endsWith('.xlsx') || lower.endsWith('.xls');
+}
+
+export default function ExcelToPdf() {
+  const fileInputRef = useRef(null);
+
+  const [lang, setLang] = useState('en');
+  const [files, setFiles] = useState([]);
+  const [isDragging, setIsDragging] = useState(false);
+
+  // Conversion options (matching /api/master-convert action: 'excel-to-pdf')
+  const [pageSize, setPageSize] = useState('a4');
+  const [orientation, setOrientation] = useState('portrait');
+  const [mergeFiles, setMergeFiles] = useState(true);
+  const [compressOutput, setCompressOutput] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [outputFormat, setOutputFormat] = useState('pdf');
-  const [compressAfter, setCompressAfter] = useState(false);
-  const [author, setAuthor] = useState('');
-  const [title, setTitle] = useState('');
-  const [pageRange, setPageRange] = useState('');
-  const [watermark, setWatermark] = useState('');
-  const [watermarkColor, setWatermarkColor] = useState('#ff0000');
-  const [watermarkSize, setWatermarkSize] = useState(24);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [headerText, setHeaderText] = useState('');
-  const [footerText, setFooterText] = useState('');
-  const [pageSizeOption, setPageSizeOption] = useState('A4');
-  const [aiSummary, setAiSummary] = useState('');
-  const [aiFilename, setAiFilename] = useState('');
-  const [aiEnabled, setAiEnabled] = useState(false);
-  const [tocEnabled, setTocEnabled] = useState(false);
-  const [pdfaCompliance, setPdfaCompliance] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState(150);
-  const [darkMode, setDarkMode] = useState(false);
-  const [lang, setLang] = useState('en');
+  const [watermark, setWatermark] = useState('');
+  const [watermarkPosition, setWatermarkPosition] = useState('diagonal');
+  const [watermarkColor, setWatermarkColor] = useState('#444444');
+  const [watermarkFontSize, setWatermarkFontSize] = useState(24);
+  const [watermarkOpacity, setWatermarkOpacity] = useState(30);
+
+  // Processing & result state
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const [resultUrls, setResultUrls] = useState([]);
+  const [isZipping, setIsZipping] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [history, setHistory] = useState([]);
-  const [undoStack, setUndoStack] = useState([]);
-  const [redoStack, setRedoStack] = useState([]);
   const [toast, setToast] = useState(null);
 
   const t = translations[lang];
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor)
-  );
+  const singleOutputMode = files.length === 1 || (files.length > 1 && mergeFiles);
 
   useEffect(() => {
-    const saved = localStorage.getItem('masterpdf_merge_history');
-    if (saved) setHistory(JSON.parse(saved));
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setHistory(parsed);
+      }
+    } catch {
+      // Ignore malformed localStorage entries
+    }
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('masterpdf_merge_history', JSON.stringify(history));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    } catch {
+      // Ignore quota errors
+    }
   }, [history]);
 
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), 3500);
   };
 
-  // ========== File Upload & Extraction ==========
-  const extractPagesFromPDF = async (file, sourceId) => {
-    const arrayBuffer = await file.arrayBuffer();
-    const pdf = await PDFDocument.load(arrayBuffer);
-    const totalPages = pdf.getPageCount();
-    const newPages = [];
-    
-    for (let i = 0; i < totalPages; i++) {
-      newPages.push({
-        id: `page-${sourceId}-${i}`,
-        sourceId,
-        sourceFileName: file.name,
-        pageNumber: i + 1,
-        rotation: 0,
-        backgroundColor: '#ffffff',
-        file: file // Direct Native File object passed
-      });
-    }
-    return newPages;
-  };
+  const addExcelFiles = (incomingList) => {
+    setErrorMsg('');
+    const incoming = Array.from(incomingList || []);
+    if (incoming.length === 0) return;
 
-  const handlePDFUpload = async (e) => {
-    const selectedFiles = Array.from(e.target.files);
-    const validPdfs = selectedFiles.filter(f => f.type === 'application/pdf');
-    if (validPdfs.length === 0) return showToast(t.selectPdf, 'error');
+    const valid = [];
+    const rejectedNames = [];
+    const oversizedNames = [];
 
-    const newItems = [];
-    const newPages = [];
-    for (const file of validPdfs) {
-      const sourceId = `src-${Date.now()}-${Math.random()}`;
-      const extractedPages = await extractPagesFromPDF(file, sourceId);
-      newItems.push({
-        id: sourceId,
-        name: file.name,
-        type: 'pdf',
-        file: file,
-        pages: extractedPages.length,
-        size: (file.size / (1024 * 1024)).toFixed(2) + ' MB',
-        modified: new Date(file.lastModified).toLocaleDateString()
-      });
-      newPages.push(...extractedPages);
-    }
-    setItems(prev => [...prev, ...newItems]);
-    setPages(prev => [...prev, ...newPages]);
-    e.target.value = null;
-  };
-
-  const handleImageUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) return showToast('Please upload JPG or PNG image', 'error');
-
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      const tempPdf = await PDFDocument.create();
-      let image;
-      if (file.type === 'image/png') image = await tempPdf.embedPng(arrayBuffer);
-      else image = await tempPdf.embedJpg(arrayBuffer);
-      const page = tempPdf.addPage([image.width, image.height]);
-      page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
-      const pdfBytes = await tempPdf.save();
-      const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-
-      const sourceId = `img-${Date.now()}`;
-      setItems(prev => [...prev, {
-        id: sourceId,
-        name: file.name.replace(/\.[^/.]+$/, "") + ".pdf",
-        type: 'image',
-        file: pdfBlob,
-        pages: 1,
-        size: (pdfBlob.size / (1024 * 1024)).toFixed(2) + ' MB',
-        modified: new Date().toLocaleDateString()
-      }]);
-      setPages(prev => [...prev, {
-        id: `page-${sourceId}-0`,
-        sourceId,
-        sourceFileName: file.name,
-        pageNumber: 1,
-        rotation: 0,
-        backgroundColor: '#ffffff',
-        file: pdfBlob
-      }]);
-    } catch (error) {
-      showToast('Failed to process image', 'error');
-    }
-    e.target.value = null;
-  };
-
-  const handleInsertBlank = async () => {
-    const tempPdf = await PDFDocument.create();
-    tempPdf.addPage([595.28, 841.89]);
-    const pdfBytes = await tempPdf.save();
-    const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-    const sourceId = `blank-${Date.now()}`;
-
-    setItems(prev => [...prev, {
-      id: sourceId,
-      name: 'Blank A4 Page.pdf',
-      type: 'blank',
-      file: pdfBlob,
-      pages: 1,
-      size: (pdfBlob.size / (1024 * 1024)).toFixed(2) + ' MB',
-      modified: new Date().toLocaleDateString()
-    }]);
-    setPages(prev => [...prev, {
-      id: `page-${sourceId}-0`,
-      sourceId,
-      sourceFileName: 'Blank A4 Page.pdf',
-      pageNumber: 1,
-      rotation: 0,
-      backgroundColor: '#ffffff',
-      file: pdfBlob
-    }]);
-  };
-
-  const handleMultiFormatUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const ext = file.name.split('.').pop().toLowerCase();
-    const validExts = ['docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt'];
-    if (!validExts.includes(ext)) return showToast('Unsupported format', 'error');
-    
-    try {
-      const blob = await upload(file.name, file, { access: 'public', handleUploadUrl: '/api/upload' });
-      const response = await fetch('/api/master-convert', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'any-to-pdf', fileUrl: blob.url, format: ext })
-      });
-      const data = await response.json();
-      if (response.ok && data.downloadUrl) {
-        const pdfBlob = await (await fetch(data.downloadUrl)).blob();
-        const sourceId = `mf-${Date.now()}`;
-        const arrayBuffer = await pdfBlob.arrayBuffer();
-        const pdf = await PDFDocument.load(arrayBuffer);
-        const totalPages = pdf.getPageCount();
-        const newPages = [];
-        for (let i = 0; i < totalPages; i++) {
-          newPages.push({
-            id: `page-${sourceId}-${i}`,
-            sourceId,
-            sourceFileName: file.name,
-            pageNumber: i + 1,
-            rotation: 0,
-            backgroundColor: '#ffffff',
-            file: pdfBlob
-          });
-        }
-        setItems(prev => [...prev, { id: sourceId, name: file.name + '.pdf', type: 'multi', file: pdfBlob, pages: totalPages, size: (pdfBlob.size / (1024 * 1024)).toFixed(2) + ' MB', modified: new Date().toLocaleDateString() }]);
-        setPages(prev => [...prev, ...newPages]);
+    incoming.forEach((file) => {
+      if (!isValidExcelFile(file)) {
+        rejectedNames.push(file.name);
+      } else if (file.size > MAX_FILE_SIZE_BYTES) {
+        oversizedNames.push(file.name);
       } else {
-        showToast(data.error || 'Conversion failed', 'error');
+        valid.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          file,
+          name: file.name,
+          size: file.size,
+        });
       }
-    } catch (err) {
-      showToast('Failed to process multi-format file', 'error');
-    }
-    e.target.value = null;
-  };
-
-  // ========== Page Operations ==========
-  const removeItem = (index) => {
-    const itemToRemove = items[index];
-    setItems(items.filter((_, i) => i !== index));
-    setPages(pages.filter(p => p.sourceId !== itemToRemove.id));
-  };
-
-  const removePage = (pageId) => {
-    setPages(prev => prev.filter(p => p.id !== pageId));
-  };
-
-  const duplicatePage = (pageId) => {
-    const pageToCopy = pages.find(p => p.id === pageId);
-    if (!pageToCopy) return;
-    const newPage = { ...pageToCopy, id: `copy-${Date.now()}-${Math.random()}` };
-    setPages(prev => {
-      const index = prev.findIndex(p => p.id === pageId);
-      const newArr = [...prev];
-      newArr.splice(index + 1, 0, newPage);
-      return newArr;
     });
-  };
 
-  const rotatePageById = (pageId) => {
-    setPages(prev => prev.map(p => p.id === pageId ? { ...p, rotation: (p.rotation + 90) % 360 } : p));
-  };
+    if (rejectedNames.length > 0) {
+      showToast(`Unsupported file skipped: ${rejectedNames[0]}. Only .xlsx and .xls allowed.`, 'error');
+    }
+    if (oversizedNames.length > 0) {
+      showToast(`File exceeds 100 MB limit: ${oversizedNames[0]}`, 'error');
+    }
 
-  const setPageBg = (pageId, color) => {
-    setPages(prev => prev.map(p => p.id === pageId ? { ...p, backgroundColor: color } : p));
-  };
-
-  // ========== Undo/Redo ==========
-  const saveState = () => {
-    setUndoStack(prev => [...prev, { items, pages }]);
-    setRedoStack([]);
-  };
-
-  const undo = () => {
-    if (undoStack.length === 0) return;
-    const last = undoStack[undoStack.length - 1];
-    setRedoStack(prev => [...prev, { items, pages }]);
-    setItems(last.items);
-    setPages(last.pages);
-    setUndoStack(prev => prev.slice(0, -1));
-  };
-
-  const redo = () => {
-    if (redoStack.length === 0) return;
-    const last = redoStack[redoStack.length - 1];
-    setUndoStack(prev => [...prev, { items, pages }]);
-    setItems(last.items);
-    setPages(last.pages);
-    setRedoStack(prev => prev.slice(0, -1));
-  };
-
-  // ========== DnD ==========
-  const handleDragEnd = (event) => {
-    const { active, over } = event;
-    if (over && active.id !== over.id) {
-      saveState();
-      const oldIndex = pages.findIndex(p => p.id === active.id);
-      const newIndex = pages.findIndex(p => p.id === over.id);
-      setPages(prev => arrayMove(prev, oldIndex, newIndex));
+    if (valid.length > 0) {
+      setFiles((prev) => [...prev, ...valid]);
+      setResultUrls([]);
     }
   };
 
-  // ========== Merge Process ==========
-  const processMerge = async () => {
-    if (pages.length < 1) return showToast('Please add at least one file', 'error');
-    if (password && password !== confirmPassword) return showToast('Passwords do not match!', 'error');
-    setIsProcessing(true);
+  const handleFileChange = (e) => {
+    addExcelFiles(e.target.files);
+    e.target.value = '';
+  };
 
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    addExcelFiles(e.dataTransfer.files);
+  };
+
+  const removeFile = (id) => {
+    setFiles((prev) => prev.filter((item) => item.id !== id));
+    setResultUrls([]);
+  };
+
+  const clearAllFiles = () => {
+    setFiles([]);
+    setResultUrls([]);
+    setErrorMsg('');
+  };
+
+  const resetForAnother = () => {
+    setFiles([]);
+    setResultUrls([]);
+    setErrorMsg('');
+    setStatusMessage('');
+    setCopiedLink(false);
+  };
+
+  const downloadFromUrl = async (url, downloadName) => {
     try {
-      saveState();
-      const mergedPdf = await PDFDocument.create();
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Download failed');
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = downloadName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
 
-      if (tocEnabled) {
-        const tocPage = mergedPdf.addPage([595.28, 841.89]);
-        tocPage.drawText('Table of Contents', { x: 50, y: 750, size: 24, color: rgb(0, 0, 0) });
-        let y = 700;
-        pages.forEach((p, idx) => {
-          tocPage.drawText(`${idx + 1}. ${p.sourceFileName} (Page ${p.pageNumber})`, { x: 50, y, size: 12 });
-          y -= 20;
-        });
+  const handleDownloadAllZip = async () => {
+    if (resultUrls.length < 2) return;
+    setIsZipping(true);
+    try {
+      const zip = new JSZip();
+      for (let i = 0; i < resultUrls.length; i++) {
+        const res = await fetch(resultUrls[i].url);
+        const blob = await res.blob();
+        zip.file(resultUrls[i].filename, blob);
       }
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const zipUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = zipUrl;
+      a.download = 'MasterPdf_Excel_to_PDF.zip';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(zipUrl);
+    } catch {
+      showToast('Failed to create ZIP archive. Please download files individually.', 'error');
+    } finally {
+      setIsZipping(false);
+    }
+  };
 
-      let allowedIndices = [];
-      if (pageRange.trim()) {
-        const parts = pageRange.split(',');
-        parts.forEach(part => {
-          if (part.includes('-')) {
-            const [start, end] = part.split('-').map(Number);
-            for (let i = start; i <= end; i++) allowedIndices.push(i);
-          } else {
-            allowedIndices.push(Number(part.trim()));
-          }
-        });
-      }
+  const handleCopyShareLink = async (url) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      showToast(t.copied, 'success');
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      showToast('Could not copy link automatically.', 'error');
+    }
+  };
 
-      const pagesToMerge = allowedIndices.length > 0 
-        ? pages.filter((_, idx) => allowedIndices.includes(idx + 1)) 
-        : pages;
+  const handleConvert = async () => {
+    setErrorMsg('');
 
-      if (pagesToMerge.length === 0) {
-        setIsProcessing(false);
-        return showToast('No pages match your selected range!', 'error');
-      }
+    if (files.length === 0) {
+      setErrorMsg('Please upload at least one Excel (.xlsx or .xls) file.');
+      return;
+    }
 
-      const sizeMap = {
-        A4: [595.28, 841.89],
-        A3: [841.89, 1190.55],
-        Letter: [612, 792],
-        Legal: [612, 1008],
-        Tabloid: [792, 1224]
-      };
-      const targetSize = sizeMap[pageSizeOption] || sizeMap.A4;
-
-      for (const page of pagesToMerge) {
-        const arrayBuffer = await page.file.arrayBuffer();
-        const pdf = await PDFDocument.load(arrayBuffer);
-        const pageIndex = page.pageNumber - 1;
-
-        const [embeddedPage] = await mergedPdf.embedPdf(pdf, [pageIndex]);
-        const newPage = mergedPdf.addPage(targetSize);
-
-        if (page.backgroundColor && page.backgroundColor !== '#ffffff') {
-          newPage.drawRectangle({
-            x: 0, y: 0, width: targetSize[0], height: targetSize[1],
-            color: rgb(
-              parseInt(page.backgroundColor.slice(1,3), 16) / 255,
-              parseInt(page.backgroundColor.slice(3,5), 16) / 255,
-              parseInt(page.backgroundColor.slice(5,7), 16) / 255
-            ),
-            opacity: 1
-          });
-        }
-
-        const embDims = embeddedPage.scale(1);
-        const scaleX = targetSize[0] / embDims.width;
-        const scaleY = targetSize[1] / embDims.height;
-        const scale = Math.min(scaleX, scaleY); 
-
-        const scaledWidth = embDims.width * scale;
-        const scaledHeight = embDims.height * scale;
-        const xCenter = (targetSize[0] - scaledWidth) / 2;
-        const yCenter = (targetSize[1] - scaledHeight) / 2;
-
-        if (page.rotation) {
-          newPage.setRotation(degrees(page.rotation));
-        }
-
-        newPage.drawPage(embeddedPage, { x: xCenter, y: yCenter, width: scaledWidth, height: scaledHeight });
-      }
-
-      if (headerText || footerText) {
-        const mPages = mergedPdf.getPages();
-        mPages.forEach((p) => {
-          const { width, height } = p.getSize();
-          if (headerText) p.drawText(headerText, { x: 50, y: height - 30, size: 12, color: rgb(0.5, 0.5, 0.5) });
-          if (footerText) p.drawText(footerText, { x: 50, y: 30, size: 12, color: rgb(0.5, 0.5, 0.5) });
-        });
-      }
-
-      if (title) mergedPdf.setTitle(title);
-      if (author) mergedPdf.setAuthor(author);
-
-      let finalBytes = await mergedPdf.save();
-
-      if (watermark) {
-        const wmDoc = await PDFDocument.load(finalBytes);
-        const wmPages = wmDoc.getPages();
-        wmPages.forEach((p) => {
-          const { width, height } = p.getSize();
-          p.drawText(watermark, {
-            x: width / 2 - watermarkSize * 2,
-            y: height / 2,
-            size: watermarkSize,
-            color: rgb(
-              parseInt(watermarkColor.slice(1,3), 16) / 255,
-              parseInt(watermarkColor.slice(3,5), 16) / 255,
-              parseInt(watermarkColor.slice(5,7), 16) / 255
-            ),
-            opacity: 0.3,
-            rotate: degrees(45)
-          });
-        });
-        finalBytes = await wmDoc.save();
-      }
-
-      if (password) {
-        const passDoc = await PDFDocument.load(finalBytes);
-        passDoc.encrypt({ userPassword: password, ownerPassword: password, permissions: { printing: 'highResolution', copying: true, modifying: false } });
-        finalBytes = await passDoc.save();
-      }
-
-      if (pdfaCompliance) {
-        const blobToUpload = new Blob([finalBytes], { type: 'application/pdf' });
-        const blob = await upload('temp.pdf', blobToUpload, { access: 'public', handleUploadUrl: '/api/upload' });
-        const response = await fetch('/api/master-convert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'pdf-to-pdfa', fileUrl: blob.url, options: { level: 'pdfa1b' } }) });
-        const data = await response.json();
-        if (response.ok && data.downloadUrl) {
-          const pdfBlob = await (await fetch(data.downloadUrl)).blob();
-          finalBytes = await pdfBlob.arrayBuffer();
-        } else showToast('PDF/A conversion failed', 'error');
-      }
-
-      if (compressAfter) {
-        const blobToUpload = new Blob([finalBytes], { type: 'application/pdf' });
-        const blob = await upload('merged_temp.pdf', blobToUpload, { access: 'public', handleUploadUrl: '/api/upload' });
-        const response = await fetch('/api/master-convert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'compress-pdf', fileUrl: blob.url, quality: 70 }) });
-        const data = await response.json();
-        if (response.ok && data.downloadUrl) {
-          const pdfBlob = await (await fetch(data.downloadUrl)).blob();
-          finalBytes = await pdfBlob.arrayBuffer();
-        } else showToast('Compression failed', 'error');
-      }
-
-      if (outputFormat === 'zip') {
-        const zip = new JSZip();
-        zip.file('Merged_Document.pdf', finalBytes);
-        const zipBlob = await zip.generateAsync({ type: 'blob' });
-        const url = URL.createObjectURL(zipBlob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'MasterPdf_Merged.zip';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-        setIsProcessing(false);
-        const entry = { time: new Date().toLocaleString(), files: items.map(i => i.name), type: outputFormat };
-        setHistory(prev => [entry, ...prev].slice(0, 10));
+    if (singleOutputMode && password) {
+      if (password.length < 4) {
+        setErrorMsg('Password must be at least 4 characters long.');
         return;
       }
-
-      const blob = new Blob([finalBytes], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = aiFilename ? aiFilename : 'MasterPdf_Merged.pdf';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-
-      const entry = { time: new Date().toLocaleString(), files: items.map(i => i.name), type: 'PDF' };
-      setHistory(prev => [entry, ...prev].slice(0, 10));
-
-    } catch (error) {
-      console.error("Error merging PDFs:", error);
-      showToast('Failed to merge PDFs.', 'error');
+      if (password !== confirmPassword) {
+        setErrorMsg('Passwords do not match.');
+        return;
+      }
     }
-    setIsProcessing(false);
-  };
 
-  const runAIOptimization = async () => {
-    if (!aiEnabled) return;
-    setAiSummary('Analyzing...');
-    setAiFilename('Generating...');
+    setIsProcessing(true);
+    setResultUrls([]);
+
     try {
+      const uploadedUrls = [];
+      for (let i = 0; i < files.length; i++) {
+        setStatusMessage(`${t.uploading} ${i + 1} / ${files.length}: ${files[i].name}`);
+        const blob = await upload(files[i].name, files[i].file, {
+          access: 'public',
+          handleUploadUrl: '/api/upload',
+        });
+        uploadedUrls.push(blob.url);
+      }
+
+      setStatusMessage(t.converting);
+
+      const apiOptions = {
+        merge: files.length > 1 ? mergeFiles : false,
+      };
+
+      if (pageSize) apiOptions.pageSize = pageSize;
+      if (orientation) apiOptions.orientation = orientation;
+
+      if (singleOutputMode) {
+        if (compressOutput) apiOptions.compress = true;
+        if (password.trim()) apiOptions.password = password.trim();
+        if (watermark.trim()) {
+          apiOptions.watermark = watermark.trim();
+          apiOptions.watermarkPosition =
+            watermarkPosition === 'diagonal' ? 'center' : watermarkPosition;
+          apiOptions.watermarkRotation = watermarkPosition === 'diagonal' ? '45' : '0';
+          apiOptions.watermarkFontSize = String(watermarkFontSize);
+          apiOptions.watermarkOpacity = String(watermarkOpacity);
+          apiOptions.watermarkColor = watermarkColor;
+        }
+      }
+
       const response = await fetch('/api/master-convert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'ai-summarizer', fileUrls: pages[0] ? [await (async () => { const blob = await upload('temp.pdf', new Blob([await new Blob([await new Response(pages[0].file).arrayBuffer()]).arrayBuffer()]), { access: 'public', handleUploadUrl: '/api/upload' }); return blob.url; })()] : [], options: { length: 'medium', type: 'bullet' } })
+        body: JSON.stringify({
+          action: 'excel-to-pdf',
+          fileUrls: uploadedUrls,
+          options: apiOptions,
+        }),
       });
+
       const data = await response.json();
-      if (data.textResult) {
-        setAiSummary(data.textResult);
-        const firstWords = data.textResult.split(' ').slice(0, 3).join('_');
-        setAiFilename(`Merged_${firstWords || 'Document'}.pdf`);
+
+      if (!response.ok || (!data.downloadUrl && !data.downloadUrls)) {
+        throw new Error(data.error || 'Excel to PDF conversion failed. Please try again.');
       }
+
+      let formattedResults = [];
+      if (Array.isArray(data.downloadUrls) && data.downloadUrls.length > 0) {
+        formattedResults = data.downloadUrls.map((url, idx) => ({
+          url,
+          filename: `${getBaseName(files[idx]?.name || `sheet-${idx + 1}`)}.pdf`,
+        }));
+      } else {
+        const mergedName =
+          files.length > 1 ? 'MasterPdf_Merged_Excel.pdf' : `${getBaseName(files[0].name)}.pdf`;
+        formattedResults = [{ url: data.downloadUrl, filename: mergedName }];
+      }
+
+      setResultUrls(formattedResults);
+      showToast('Conversion completed!', 'success');
+
+      const entry = {
+        id: Date.now(),
+        time: new Date().toLocaleString(),
+        files: files.map((f) => f.name),
+        outputCount: formattedResults.length,
+        merged: files.length > 1 && mergeFiles,
+      };
+      setHistory((prev) => [entry, ...prev].slice(0, 8));
     } catch (err) {
-      setAiSummary('AI analysis failed.');
-      setAiFilename('Merged_Document.pdf');
+      const msg = err?.message || 'Conversion failed. Please check your file and try again.';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsProcessing(false);
+      setStatusMessage('');
     }
   };
 
   return (
-    <div className={`min-h-screen flex flex-col font-sans ${darkMode ? 'dark' : ''} ${darkMode ? 'bg-gray-900 text-white' : 'bg-[#F5F5F7] text-gray-900'}`}>
+    <div className="min-h-screen flex flex-col font-sans bg-[#F5F5F7] text-gray-900">
       <Head>
-        <title>{t.mergeTitle} Online Free | MasterPdf</title>
-        <meta name="description" content="Combine multiple PDF files into one document instantly. Add blank pages, images, and reorder pages. Free, secure, and fast PDF merger tool by MasterPdf." />
+        <title>Convert Excel to PDF Online Free (XLS & XLSX) | MasterPdf</title>
+        <meta
+          name="description"
+          content="Convert Excel (.xlsx, .xls) spreadsheets to PDF online for free with MasterPdf. Set page size, orientation, merge files, watermark, or password protect."
+        />
+        <meta name="robots" content="index, follow" />
+        <meta property="og:title" content="Convert Excel to PDF Online Free | MasterPdf" />
+        <meta
+          property="og:description"
+          content="Turn XLS and XLSX spreadsheets into print-ready PDF documents with custom page size, orientation, merge, watermark, and encryption options."
+        />
+        <meta property="og:url" content={PAGE_URL} />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="MasterPdf" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Convert Excel to PDF Online Free | MasterPdf" />
+        <meta
+          name="twitter:description"
+          content="Fast, free online Excel (.xlsx & .xls) to PDF converter by MasterPdf."
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLdSchema) }}
+        />
       </Head>
 
       <Navbar />
 
-      <main className="flex-grow flex flex-col p-4 sm:p-6 mt-16 mb-10">
-        <div className="text-center mb-6">
-          <h1 className="text-3xl sm:text-4xl font-bold mb-2">{t.mergeTitle}</h1>
-          <p className="text-base sm:text-lg opacity-80">{t.mergeDesc}</p>
-        </div>
-
-        {/* Toolbar */}
-        <div className="flex justify-end mb-4 gap-2">
-          <button onClick={() => setDarkMode(!darkMode)} className="p-2 rounded-full bg-white dark:bg-gray-800 shadow">
-            {darkMode ? <Sun size={20} /> : <Moon size={20} />}
-          </button>
-          <select value={lang} onChange={(e) => setLang(e.target.value)} className="p-2 rounded-lg border bg-white dark:bg-gray-800">
-            <option value="en">English</option>
-            <option value="hi">हिन्दी</option>
-          </select>
-          <button onClick={undo} disabled={undoStack.length === 0} className="p-2 rounded-full bg-white dark:bg-gray-800 shadow disabled:opacity-30" title={t.undo}>
-            <Undo size={18} />
-          </button>
-          <button onClick={redo} disabled={redoStack.length === 0} className="p-2 rounded-full bg-white dark:bg-gray-800 shadow disabled:opacity-30" title={t.redo}>
-            <Redo size={18} />
-          </button>
-        </div>
-
-        <div className="flex flex-col md:flex-row gap-6 w-full max-w-7xl mx-auto">
-          {/* Sidebar Options */}
-          <div className={`md:w-72 w-full p-4 rounded-2xl border shadow-sm ${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
-            <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><Settings size={18} /> {t.proSettings}</h3>
-
-            <div className="space-y-4">
-              {/* File Info Display */}
-              {items.map((item, idx) => (
-                <div key={item.id} className="bg-gray-50 dark:bg-gray-700 p-3 rounded-lg text-xs">
-                  <p className="font-bold truncate">{item.name}</p>
-                  <p className="opacity-70">{item.pages} pages | {item.size} | {item.modified}</p>
-                </div>
-              ))}
-
-              {/* Page Range Selection */}
-              <div>
-                <label className="block text-sm font-medium mb-1">{t.pageRange}</label>
-                <input type="text" value={pageRange} onChange={(e) => setPageRange(e.target.value)} placeholder="e.g., 1-5, 8" className="w-full p-2 border rounded bg-white dark:bg-gray-900" />
-              </div>
-
-              {/* Zoom Controls */}
-              <div>
-                <label className="block text-sm font-medium mb-1">Zoom</label>
-                <div className="flex gap-2">
-                  <button onClick={() => setZoomLevel(prev => Math.max(80, prev - 20))} className="p-2 bg-gray-200 rounded"><ZoomOut size={16} /></button>
-                  <span className="text-sm self-center">{zoomLevel}px</span>
-                  <button onClick={() => setZoomLevel(prev => Math.min(300, prev + 20))} className="p-2 bg-gray-200 rounded"><ZoomIn size={16} /></button>
-                </div>
-              </div>
-
-              {/* Page Size Adjust */}
-              <div>
-                <label className="block text-sm font-medium mb-1">{t.pageSize}</label>
-                <select value={pageSizeOption} onChange={(e) => setPageSizeOption(e.target.value)} className="w-full p-2 border rounded bg-white dark:bg-gray-900">
-                  <option value="A4">A4</option>
-                  <option value="A3">A3</option>
-                  <option value="Letter">Letter</option>
-                  <option value="Legal">Legal</option>
-                  <option value="Tabloid">Tabloid</option>
+      <main className="flex-grow pt-24 pb-16 px-4 sm:px-6">
+        <div className="max-w-6xl mx-auto">
+          {/* Header & Language Switcher */}
+          <div className="flex flex-col items-center text-center mb-8 relative">
+            <div className="self-end mb-2 md:mb-0 md:absolute md:right-0 md:top-0">
+              <label className="inline-flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-sm shadow-sm">
+                <Globe size={15} className="text-gray-500" />
+                <select
+                  value={lang}
+                  onChange={(e) => setLang(e.target.value)}
+                  aria-label="Language"
+                  className="bg-transparent outline-none text-gray-800 font-medium cursor-pointer"
+                >
+                  <option value="en">English</option>
+                  <option value="hi">हिन्दी</option>
                 </select>
-              </div>
-
-              {/* Header/Footer */}
-              <div>
-                <label className="block text-sm font-medium mb-1">{t.headerText}</label>
-                <input type="text" value={headerText} onChange={(e) => setHeaderText(e.target.value)} className="w-full p-2 border rounded bg-white dark:bg-gray-900" />
-                <label className="block text-sm font-medium mb-1 mt-2">{t.footerText}</label>
-                <input type="text" value={footerText} onChange={(e) => setFooterText(e.target.value)} className="w-full p-2 border rounded bg-white dark:bg-gray-900" />
-              </div>
-
-              {/* Watermark */}
-              <div>
-                <label className="block text-sm font-medium mb-1">{t.watermark}</label>
-                <input type="text" value={watermark} onChange={(e) => setWatermark(e.target.value)} className="w-full p-2 border rounded bg-white dark:bg-gray-900" />
-                <div className="flex gap-2 mt-2">
-                  <input type="color" value={watermarkColor} onChange={(e) => setWatermarkColor(e.target.value)} className="w-10 h-10 border rounded" />
-                  <input type="number" value={watermarkSize} onChange={(e) => setWatermarkSize(e.target.value)} className="w-20 p-2 border rounded bg-white dark:bg-gray-900" />
-                </div>
-              </div>
-
-              {/* Password */}
-              <div>
-                <label className="block text-sm font-medium mb-1">{t.password}</label>
-                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full p-2 border rounded bg-white dark:bg-gray-900" />
-                <label className="block text-sm font-medium mb-1 mt-2">{t.confirmPassword}</label>
-                <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="w-full p-2 border rounded bg-white dark:bg-gray-900" />
-              </div>
-
-              {/* AI Optimization */}
-              <button onClick={() => { setAiEnabled(!aiEnabled); if (!aiEnabled) runAIOptimization(); }} className="w-full p-2 bg-indigo-500 text-white rounded-lg font-bold flex items-center justify-center gap-2">
-                <Sparkles size={16} /> {t.aiOptimize}
-              </button>
-              {aiEnabled && (
-                <div className="text-xs bg-indigo-50 p-2 rounded">
-                  <p className="font-bold">{t.aiFilename}</p>
-                  <p className="break-all">{aiFilename}</p>
-                  <p className="font-bold mt-2">{t.aiSummary}</p>
-                  <p className="line-clamp-3">{aiSummary}</p>
-                </div>
-              )}
-
-              {/* TOC */}
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={tocEnabled} onChange={(e) => setTocEnabled(e.target.checked)} />
-                {t.tableOfContents}
               </label>
-
-              {/* PDF/A Compliance */}
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={pdfaCompliance} onChange={(e) => setPdfaCompliance(e.target.checked)} />
-                {t.pdfaCompliance}
-              </label>
-
-              {/* Advanced toggle */}
-              <button onClick={() => setShowAdvanced(!showAdvanced)} className="w-full flex items-center justify-center gap-2 py-2 bg-blue-500 text-white rounded-lg">
-                {showAdvanced ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                {showAdvanced ? 'Hide' : 'More Options'}
-              </button>
-
-              {showAdvanced && (
-                <div className="space-y-3">
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={compressAfter} onChange={() => setCompressAfter(!compressAfter)} />
-                    {t.compressOutput}
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={outputFormat === 'zip'} onChange={() => setOutputFormat(outputFormat === 'zip' ? 'pdf' : 'zip')} />
-                    {t.downloadZip}
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={pdfaCompliance} onChange={() => setPdfaCompliance(!pdfaCompliance)} />
-                    PDF/A Compliance
-                  </label>
-                </div>
-              )}
             </div>
+
+            <div className="inline-flex items-center gap-2 bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold mb-3">
+              <FileSpreadsheet size={14} /> XLSX & XLS to PDF
+            </div>
+
+            <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-3 tracking-tight">
+              {t.title}
+            </h1>
+            <p className="text-base sm:text-lg text-gray-600 max-w-2xl">{t.subtitle}</p>
           </div>
 
-          {/* Main Area */}
-          <div className="flex-1">
-            <div className={`rounded-2xl shadow-sm border p-6 min-h-[500px] flex flex-col ${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`}>
-              {/* Upload Section */}
-              {items.length === 0 ? (
-                <div className="flex-1 flex flex-col items-center justify-center">
-                  <input type="file" id="file-upload" multiple accept=".pdf" onChange={handlePDFUpload} className="hidden" />
-                  <label htmlFor="file-upload" className="cursor-pointer bg-[#E5322D] hover:bg-red-700 text-white text-xl font-bold py-6 px-12 rounded-xl inline-flex items-center gap-3 transition shadow-lg hover:shadow-xl transform hover:-translate-y-1 border-4 border-dashed border-red-200/50 hover:border-red-100">
-                    <UploadCloud size={28} /> {t.selectPdf}
-                  </label>
-                  <p className="mt-4 text-gray-400 text-sm">{t.addPdf} / {t.addImage} / {t.addBlank}</p>
-                </div>
-              ) : (
-                <div className="w-full">
-                  {/* File List (Original Items) */}
-                  <div className="border rounded-lg bg-gray-50 dark:bg-gray-700 p-4 mb-4">
-                    <div className="flex justify-between items-center mb-3">
-                      <h4 className="text-sm font-bold">{items.length} File(s)</h4>
-                      <div className="flex gap-2">
-                        <button onClick={undo} className="p-1 bg-gray-200 rounded"><Undo size={14} /></button>
-                        <button onClick={redo} className="p-1 bg-gray-200 rounded"><Redo size={14} /></button>
+          {/* Converter Workspace */}
+          {resultUrls.length > 0 ? (
+            <div className="max-w-2xl mx-auto bg-white border border-gray-200 rounded-2xl shadow-sm p-8 text-center mb-16">
+              <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                <CheckCircle2 size={36} />
+              </div>
+              <h2 className="text-2xl font-bold text-gray-900 mb-2">{t.successTitle}</h2>
+              <p className="text-sm text-gray-500 mb-6">
+                {resultUrls.length} PDF {resultUrls.length === 1 ? 'file' : 'files'} generated.
+              </p>
+
+              <div className="space-y-3 mb-6">
+                {resultUrls.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50 border border-gray-200 rounded-xl p-4 text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <FileText size={20} className="text-[#E5322D] shrink-0" />
+                      <span className="font-semibold text-sm text-gray-900 truncate">
+                        {item.filename}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => downloadFromUrl(item.url, item.filename)}
+                        className="inline-flex items-center gap-1.5 bg-[#E5322D] hover:bg-red-700 text-white text-sm font-bold px-4 py-2 rounded-lg transition cursor-pointer"
+                      >
+                        <Download size={16} /> {t.downloadPdf}
+                      </button>
+                      {resultUrls.length === 1 && (
+                        <button
+                          onClick={() => handleCopyShareLink(item.url)}
+                          className="inline-flex items-center gap-1.5 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-sm font-medium px-3 py-2 rounded-lg transition cursor-pointer"
+                          title={t.copyLink}
+                        >
+                          {copiedLink ? <Check size={16} className="text-green-600" /> : <Copy size={16} />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-3">
+                {resultUrls.length > 1 && (
+                  <button
+                    onClick={handleDownloadAllZip}
+                    disabled={isZipping}
+                    className="inline-flex items-center gap-2 bg-gray-900 hover:bg-gray-800 text-white font-bold px-6 py-3 rounded-xl transition cursor-pointer disabled:opacity-60"
+                  >
+                    {isZipping ? <Loader2 size={18} className="animate-spin" /> : <Download size={18} />}
+                    {t.downloadAllZip}
+                  </button>
+                )}
+                <button
+                  onClick={resetForAnother}
+                  className="inline-flex items-center gap-2 bg-white border border-gray-300 hover:bg-gray-100 text-gray-800 font-semibold px-6 py-3 rounded-xl transition cursor-pointer"
+                >
+                  <RefreshCw size={17} /> {t.convertAnother}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-16">
+              {/* Left / Main Dropzone & File List */}
+              <div className="lg:col-span-8">
+                <div
+                  onDragOver={handleDragOver}
+                  onDragLeave={handleDragLeave}
+                  onDrop={handleDrop}
+                  className={`bg-white rounded-2xl border-2 transition p-6 min-h-[380px] flex flex-col ${
+                    isDragging
+                      ? 'border-green-500 bg-green-50/40'
+                      : 'border-gray-200 shadow-sm'
+                  }`}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    id="excel-file-upload"
+                    accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                    multiple
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+
+                  {files.length === 0 ? (
+                    <div className="flex-1 flex flex-col items-center justify-center text-center py-10">
+                      <div className="w-16 h-16 rounded-2xl bg-green-50 text-green-600 flex items-center justify-center mb-5">
+                        <FileSpreadsheet size={34} />
+                      </div>
+                      <label
+                        htmlFor="excel-file-upload"
+                        className="cursor-pointer bg-[#E5322D] hover:bg-red-700 text-white text-lg font-bold py-4 px-10 rounded-xl inline-flex items-center gap-3 shadow-md hover:shadow-lg transition"
+                      >
+                        <UploadCloud size={24} /> {t.selectFiles}
+                      </label>
+                      <p className="mt-4 text-sm text-gray-500">{t.dropHint}</p>
+                    </div>
+                  ) : (
+                    <div className="flex-1 flex flex-col">
+                      <div className="flex items-center justify-between mb-4">
+                        <span className="text-sm font-bold text-gray-800">
+                          {files.length} {files.length === 1 ? 'Spreadsheet' : 'Spreadsheets'} selected
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor="excel-file-upload"
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-800 cursor-pointer transition"
+                          >
+                            <Plus size={14} /> {t.addMore}
+                          </label>
+                          <button
+                            onClick={clearAllFiles}
+                            className="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg text-red-600 hover:bg-red-50 transition cursor-pointer"
+                          >
+                            <Trash2 size={14} /> {t.clearAll}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1 mb-6">
+                        {files.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-3 bg-gray-50 border border-gray-200 rounded-xl p-3"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-10 h-10 rounded-lg bg-green-100 text-green-700 flex items-center justify-center shrink-0">
+                                <FileSpreadsheet size={20} />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-gray-900 truncate">
+                                  {item.name}
+                                </p>
+                                <p className="text-xs text-gray-500">{formatFileSize(item.size)}</p>
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => removeFile(item.id)}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                              aria-label={`Remove ${item.name}`}
+                            >
+                              <X size={18} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      {errorMsg && (
+                        <div className="mb-4 flex items-start gap-2 bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-xl">
+                          <AlertTriangle size={18} className="shrink-0 mt-0.5" />
+                          <span>{errorMsg}</span>
+                        </div>
+                      )}
+
+                      <div className="mt-auto">
+                        <button
+                          onClick={handleConvert}
+                          disabled={isProcessing}
+                          className="w-full flex items-center justify-center gap-2.5 py-4 px-8 rounded-xl bg-[#E5322D] hover:bg-red-700 disabled:bg-gray-400 text-white font-bold text-lg shadow-md transition cursor-pointer"
+                        >
+                          {isProcessing ? (
+                            <>
+                              <Loader2 size={22} className="animate-spin" />
+                              <span className="truncate">{statusMessage || t.converting}</span>
+                            </>
+                          ) : (
+                            <>
+                              {t.convertBtn} <ArrowRight size={22} />
+                            </>
+                          )}
+                        </button>
                       </div>
                     </div>
-                    <div className="space-y-2 max-h-40 overflow-y-auto">
-                      {items.map((item, index) => (
-                        <div key={item.id} className="flex items-center justify-between bg-white border p-2 rounded-lg">
-                          <div className="flex items-center gap-2">
-                            <FileText size={18} className="text-[#E5322D]" />
-                            <span className="text-sm font-bold truncate max-w-[200px]">{item.name}</span>
-                            <span className="text-xs text-gray-500">{item.pages} pages</span>
-                          </div>
-                          <button onClick={() => removeItem(index)} className="text-gray-400 hover:text-red-500"><X size={18} /></button>
-                        </div>
-                      ))}
+                  )}
+                </div>
+
+                {/* Recent Conversion History */}
+                {history.length > 0 && (
+                  <div className="mt-6 bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                        <History size={16} /> {t.history}
+                      </h3>
+                      <button
+                        onClick={() => setHistory([])}
+                        className="text-xs font-semibold text-red-600 hover:underline cursor-pointer"
+                      >
+                        {t.clearHistory}
+                      </button>
                     </div>
+                    <ul className="space-y-2 max-h-36 overflow-y-auto text-xs text-gray-600">
+                      {history.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 bg-gray-50 px-3 py-2 rounded-lg"
+                        >
+                          <span className="truncate font-medium text-gray-800">
+                            {item.files.join(', ')}
+                          </span>
+                          <span className="shrink-0 text-gray-500">{item.time}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-
-                  {/* Page Thumbnails Grid with DnD */}
-                  <div className="mb-4">
-                    <h4 className="font-bold mb-2 flex items-center gap-2">
-                      <Layers size={18} /> {t.pageThumbnails} <span className="text-xs font-normal">({t.dragPages})</span>
-                    </h4>
-                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-                     <SortableContext items={pages.map(p => p.id)} strategy={rectSortingStrategy}>
-                        <div className="flex flex-wrap gap-2 bg-gray-50 dark:bg-gray-700 p-3 rounded-lg max-h-96 overflow-y-auto">
-                          {pages.map(page => (
-                            <SortablePage 
-                              key={page.id} 
-                              page={page} 
-                              zoomLevel={zoomLevel} 
-                              rotatePageById={rotatePageById} 
-                              duplicatePage={duplicatePage} 
-                              removePage={removePage} 
-                              setPageBg={setPageBg} 
-                              t={t} 
-                            />
-                          ))}
-                        </div>
-                      </SortableContext>
-                    </DndContext>
-                  </div>
-
-                  {/* Action Buttons */}
-                  <div className="flex flex-wrap gap-2 mb-4">
-                    <label className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg cursor-pointer hover:bg-gray-50">
-                      <input type="file" multiple accept=".pdf" onChange={handlePDFUpload} className="hidden" />
-                      <UploadCloud size={16} /> {t.addPdf}
-                    </label>
-                    <label className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg cursor-pointer hover:bg-gray-50">
-                      <input type="file" accept=".jpg,.jpeg,.png" onChange={handleImageUpload} className="hidden" />
-                      <ImageIcon size={16} /> {t.addImage}
-                    </label>
-                    <label className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg cursor-pointer hover:bg-gray-50">
-                      <input type="file" accept=".docx,.doc,.xlsx,.xls,.pptx,.ppt" onChange={handleMultiFormatUpload} className="hidden" />
-                      <FileIcon size={16} /> Multi-Format
-                    </label>
-                    <button onClick={handleInsertBlank} className="flex items-center gap-2 px-3 py-2 bg-white border rounded-lg hover:bg-gray-50">
-                      <Layers size={16} /> {t.addBlank}
-                    </button>
-                  </div>
-
-                  {/* Merge Button */}
-                  <button onClick={processMerge} disabled={isProcessing} className="w-full flex items-center justify-center gap-2 px-12 py-4 rounded-xl text-white font-bold text-lg bg-[#E5322D] hover:bg-red-700 disabled:bg-gray-400">
-                    {isProcessing ? <><Settings className="animate-spin" size={24} /> Merging...</> : <>Merge & Download <ArrowRight size={24} /></>}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* History */}
-            {history.length > 0 && (
-              <div className="mt-6 border-t pt-4">
-                <div className="flex justify-between items-center mb-2">
-                  <h4 className="font-bold flex items-center gap-2"><History size={18} /> {t.history}</h4>
-                  <button onClick={() => setHistory([])} className="text-red-500 text-sm hover:underline">{t.clearHistory}</button>
-                </div>
-                <ul className="space-y-2 max-h-40 overflow-y-auto">
-                  {history.map((item, idx) => (
-                    <li key={idx} className="flex justify-between items-center text-sm bg-gray-50 dark:bg-gray-700 p-2 rounded">
-                      <span>{item.files.join(', ')} <span className="opacity-50">({item.type}, {item.time})</span></span>
-                    </li>
-                  ))}
-                </ul>
+                )}
               </div>
-            )}
-          </div>
+
+              {/* Right Options Sidebar */}
+              <aside className="lg:col-span-4">
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
+                  <h2 className="text-base font-bold text-gray-900 flex items-center gap-2 pb-3 border-b border-gray-100">
+                    <Settings size={18} className="text-[#E5322D]" /> {t.options}
+                  </h2>
+
+                  <div>
+                    <label
+                      htmlFor="page-size"
+                      className="block text-sm font-medium text-gray-700 mb-1.5"
+                    >
+                      {t.pageSize}
+                    </label>
+                    <select
+                      id="page-size"
+                      value={pageSize}
+                      onChange={(e) => setPageSize(e.target.value)}
+                      className="w-full p-2.5 border border-gray-300 rounded-lg bg-white text-sm outline-none focus:border-[#E5322D]"
+                    >
+                      <option value="">{t.defaultSize}</option>
+                      <option value="a4">A4</option>
+                      <option value="letter">Letter</option>
+                      <option value="legal">Legal</option>
+                      <option value="a3">A3</option>
+                      <option value="a5">A5</option>
+                      <option value="tabloid">Tabloid</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="page-orientation"
+                      className="block text-sm font-medium text-gray-700 mb-1.5"
+                    >
+                      {t.orientation}
+                    </label>
+                    <select
+                      id="page-orientation"
+                      value={orientation}
+                      onChange={(e) => setOrientation(e.target.value)}
+                      className="w-full p-2.5 border border-gray-300 rounded-lg bg-white text-sm outline-none focus:border-[#E5322D]"
+                    >
+                      <option value="">{t.defaultOrientation}</option>
+                      <option value="portrait">{t.portrait}</option>
+                      <option value="landscape">{t.landscape}</option>
+                    </select>
+                  </div>
+
+                  {files.length > 1 && (
+                    <label className="flex items-start gap-2.5 text-sm text-gray-700 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={mergeFiles}
+                        onChange={(e) => setMergeFiles(e.target.checked)}
+                        className="mt-0.5 accent-[#E5322D]"
+                      />
+                      <span className="flex items-center gap-1.5 font-medium">
+                        <Layers size={15} className="text-gray-500" /> {t.mergeLabel}
+                      </span>
+                    </label>
+                  )}
+
+                  {!singleOutputMode && files.length > 1 && (
+                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                      {t.multiFileNote}
+                    </p>
+                  )}
+
+                  <label
+                    className={`flex items-center gap-2.5 text-sm ${
+                      singleOutputMode ? 'text-gray-700 cursor-pointer' : 'text-gray-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={singleOutputMode ? compressOutput : false}
+                      disabled={!singleOutputMode}
+                      onChange={(e) => setCompressOutput(e.target.checked)}
+                      className="accent-[#E5322D]"
+                    />
+                    <span className="flex items-center gap-1.5">
+                      <Minimize2 size={15} /> {t.compressLabel}
+                    </span>
+                  </label>
+
+                  {/* Collapsible Security & Watermark */}
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvanced((prev) => !prev)}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg bg-gray-50 hover:bg-gray-100 border border-gray-200 text-sm font-semibold text-gray-800 transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Lock size={15} /> {t.advanced}
+                    </span>
+                    {showAdvanced ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </button>
+
+                  {showAdvanced && (
+                    <div
+                      className={`space-y-3 pt-2 ${
+                        singleOutputMode ? '' : 'opacity-50 pointer-events-none'
+                      }`}
+                    >
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-600 mb-1">
+                          {t.passwordLabel}
+                        </label>
+                        <input
+                          type="password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder={t.passwordPlaceholder}
+                          className="w-full p-2 border border-gray-300 rounded-lg text-sm bg-white outline-none focus:border-[#E5322D]"
+                        />
+                      </div>
+                      {password && (
+                        <div>
+                          <label className="block text-xs font-semibold text-gray-600 mb-1">
+                            {t.confirmPasswordLabel}
+                          </label>
+                          <input
+                            type="password"
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder={t.confirmPasswordPlaceholder}
+                            className="w-full p-2 border border-gray-300 rounded-lg text-sm bg-white outline-none focus:border-[#E5322D]"
+                          />
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-gray-100">
+                        <label className="block text-xs font-semibold text-gray-600 mb-1">
+                          {t.watermarkLabel}
+                        </label>
+                        <input
+                          type="text"
+                          value={watermark}
+                          onChange={(e) => setWatermark(e.target.value)}
+                          placeholder={t.watermarkPlaceholder}
+                          className="w-full p-2 border border-gray-300 rounded-lg text-sm bg-white outline-none focus:border-[#E5322D]"
+                        />
+                      </div>
+
+                      {watermark.trim() && (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-xs font-semibold text-gray-600 mb-1">
+                              {t.watermarkPosition}
+                            </label>
+                            <select
+                              value={watermarkPosition}
+                              onChange={(e) => setWatermarkPosition(e.target.value)}
+                              className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white"
+                            >
+                              <option value="diagonal">Diagonal</option>
+                              <option value="center">Center</option>
+                              <option value="top">Top</option>
+                              <option value="bottom">Bottom</option>
+                              <option value="left">Left</option>
+                              <option value="right">Right</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-gray-600 mb-1">
+                              {t.watermarkColor}
+                            </label>
+                            <input
+                              type="color"
+                              value={watermarkColor}
+                              onChange={(e) => setWatermarkColor(e.target.value)}
+                              className="w-full h-9 p-0.5 border border-gray-300 rounded-lg bg-white cursor-pointer"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-gray-600 mb-1">
+                              {t.watermarkSize}
+                            </label>
+                            <input
+                              type="number"
+                              min={10}
+                              max={72}
+                              value={watermarkFontSize}
+                              onChange={(e) => setWatermarkFontSize(Number(e.target.value) || 24)}
+                              className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-gray-600 mb-1">
+                              {t.watermarkOpacity}
+                            </label>
+                            <input
+                              type="number"
+                              min={5}
+                              max={100}
+                              value={watermarkOpacity}
+                              onChange={(e) => setWatermarkOpacity(Number(e.target.value) || 30)}
+                              className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="pt-3 border-t border-gray-100 flex items-start gap-2 text-xs text-gray-500">
+                    <ShieldCheck size={16} className="text-green-600 shrink-0 mt-0.5" />
+                    <span>
+                      Spreadsheets are processed via temporary cloud storage to preserve Excel formatting, formulas, and tables.
+                    </span>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          )}
+
+          {/* SEO Content Section: How-To */}
+          <section className="mb-14">
+            <h2 className="text-2xl font-bold text-gray-900 mb-5 text-center">
+              How to Convert Excel to PDF Online
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
+                <span className="inline-flex w-8 h-8 rounded-full bg-red-100 text-[#E5322D] font-bold text-sm items-center justify-center mb-3">
+                  1
+                </span>
+                <h3 className="font-bold text-gray-900 mb-2">Upload Excel Files</h3>
+                <p className="text-sm text-gray-600">
+                  Drag and drop one or more .xlsx or .xls workbooks into the converter, or click Select Excel files to browse your device.
+                </p>
+              </div>
+              <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
+                <span className="inline-flex w-8 h-8 rounded-full bg-red-100 text-[#E5322D] font-bold text-sm items-center justify-center mb-3">
+                  2
+                </span>
+                <h3 className="font-bold text-gray-900 mb-2">Choose Layout & Security</h3>
+                <p className="text-sm text-gray-600">
+                  Pick A4, Letter, Legal, or A3 page size, switch between Portrait and Landscape, merge multiple files, or add a watermark and password.
+                </p>
+              </div>
+              <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
+                <span className="inline-flex w-8 h-8 rounded-full bg-red-100 text-[#E5322D] font-bold text-sm items-center justify-center mb-3">
+                  3
+                </span>
+                <h3 className="font-bold text-gray-900 mb-2">Convert & Download</h3>
+                <p className="text-sm text-gray-600">
+                  Click Convert to PDF to generate print-ready output. Download each PDF individually or grab everything at once in a ZIP archive.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* SEO Content Section: FAQs */}
+          <section className="max-w-4xl mx-auto mb-14">
+            <h2 className="text-2xl font-bold text-gray-900 mb-5 text-center">
+              Frequently Asked Questions
+            </h2>
+            <div className="space-y-3">
+              {FAQS.map((item, idx) => (
+                <details
+                  key={idx}
+                  className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm group"
+                >
+                  <summary className="font-bold text-gray-900 cursor-pointer list-none flex items-center justify-between gap-3">
+                    <span>{item.q}</span>
+                    <ChevronDown size={18} className="text-gray-500 shrink-0" />
+                  </summary>
+                  <p className="text-sm text-gray-600 mt-3 leading-relaxed">{item.a}</p>
+                </details>
+              ))}
+            </div>
+          </section>
+
+          {/* Internal Links: Related Tools */}
+          <section>
+            <h2 className="text-xl font-bold text-gray-900 mb-4 text-center">
+              Related PDF & Office Tools
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {RELATED_TOOLS.map((tool) => (
+                <Link
+                  key={tool.href}
+                  href={tool.href}
+                  className="bg-white border border-gray-200 hover:border-[#E5322D] rounded-xl p-4 shadow-sm transition block"
+                >
+                  <h3 className="font-bold text-gray-900 text-sm mb-1">{tool.name}</h3>
+                  <p className="text-xs text-gray-500">{tool.desc}</p>
+                </Link>
+              ))}
+            </div>
+          </section>
         </div>
       </main>
 
       <Footer />
 
       {toast && (
-        <div className={`fixed bottom-4 right-4 p-4 rounded-lg shadow-lg text-white ${toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'}`}>
+        <div
+          className={`fixed bottom-5 right-5 z-50 px-5 py-3 rounded-xl shadow-lg text-white text-sm font-semibold ${
+            toast.type === 'error' ? 'bg-red-600' : 'bg-green-600'
+          }`}
+        >
           {toast.msg}
         </div>
       )}
