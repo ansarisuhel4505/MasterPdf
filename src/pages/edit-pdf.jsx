@@ -37,11 +37,11 @@ import {
   Loader2,
   Lock,
   Layers,
-  Scissors,
   FileSignature,
   RotateCcw,
   ScanText,
   Info,
+  Check,
 } from 'lucide-react';
 
 // Dynamic imports prevent SSR DOMMatrix/window errors in Next.js Pages Router
@@ -205,6 +205,13 @@ const JSON_LD_SCHEMA = {
   ],
 };
 
+function sanitizeFileName(name = 'document.pdf') {
+  const cleaned = String(name)
+    .replace(/\s+/g, '_')
+    .replace(/[^a-zA-Z0-9._-]/g, '');
+  return cleaned || 'document.pdf';
+}
+
 function multiplyTransform(m1, m2) {
   return [
     m1[0] * m2[0] + m1[2] * m2[1],
@@ -256,8 +263,10 @@ function detectFontStyle(fontName = '', styleFamily = '') {
   return { fontFamily, isBold, isItalic };
 }
 
+// Samples the dominant opaque background color *inside* the text bounding box
+// (avoids hitting white page margins outside tight table cells/headers and skips unpainted canvas pixels)
 function sampleColorsFromCanvas(canvas, box, unscaledW, unscaledH) {
-  const fallback = { bgColor: '#ffffff', color: '#111827' };
+  const fallback = { bgColor: '#ffffff', color: '#111827', sampled: false };
   if (!canvas || !canvas.width || !canvas.height || !unscaledW || !unscaledH) {
     return fallback;
   }
@@ -269,62 +278,56 @@ function sampleColorsFromCanvas(canvas, box, unscaledW, unscaledH) {
     const sx = canvas.width / unscaledW;
     const sy = canvas.height / unscaledH;
 
-    const x0 = Math.max(0, Math.floor(box.x * sx));
-    const y0 = Math.max(0, Math.floor(box.y * sy));
-    const x1 = Math.min(canvas.width - 1, Math.ceil((box.x + box.width) * sx));
-    const y1 = Math.min(canvas.height - 1, Math.ceil((box.y + box.height) * sy));
-
-    // Sample perimeter ring 2-3px outside the text box for background color
-    const pad = Math.max(2, Math.round(2 * sx));
-    const bgR = [];
-    const bgG = [];
-    const bgB = [];
-    const readPx = (px, py) => {
-      const cx = Math.max(0, Math.min(canvas.width - 1, Math.round(px)));
-      const cy = Math.max(0, Math.min(canvas.height - 1, Math.round(py)));
-      return ctx.getImageData(cx, cy, 1, 1).data;
-    };
-
-    const steps = 8;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const top = readPx(x0 + (x1 - x0) * t, y0 - pad);
-      const bot = readPx(x0 + (x1 - x0) * t, y1 + pad);
-      bgR.push(top[0], bot[0]);
-      bgG.push(top[1], bot[1]);
-      bgB.push(top[2], bot[2]);
-    }
-    const left = readPx(x0 - pad, (y0 + y1) / 2);
-    const right = readPx(x1 + pad, (y0 + y1) / 2);
-    bgR.push(left[0], right[0]);
-    bgG.push(left[1], right[1]);
-    bgB.push(left[2], right[2]);
-
-    const medR = median(bgR);
-    const medG = median(bgG);
-    const medB = median(bgB);
-
-    // Sample interior to estimate ink color (highest contrast pixels vs bg)
+    const x0 = Math.max(0, Math.min(canvas.width - 1, Math.floor(box.x * sx)));
+    const y0 = Math.max(0, Math.min(canvas.height - 1, Math.floor(box.y * sy)));
+    const x1 = Math.max(x0 + 1, Math.min(canvas.width, Math.ceil((box.x + box.width) * sx)));
+    const y1 = Math.max(y0 + 1, Math.min(canvas.height, Math.ceil((box.y + box.height) * sy)));
     const rw = Math.max(1, x1 - x0);
     const rh = Math.max(1, y1 - y0);
-    const imgData = ctx.getImageData(x0, y0, rw, rh).data;
-    const inkCandidates = [];
-    const stride = Math.max(1, Math.floor((rw * rh) / 600));
 
-    for (let idx = 0; idx < rw * rh; idx += stride) {
-      const p = idx * 4;
-      const dr = imgData[p] - medR;
-      const dg = imgData[p + 1] - medG;
-      const db = imgData[p + 2] - medB;
-      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
-      if (dist > 45) {
-        inkCandidates.push({
-          r: imgData[p],
-          g: imgData[p + 1],
-          b: imgData[p + 2],
-          dist,
-        });
+    const imgData = ctx.getImageData(x0, y0, rw, rh).data;
+    const bgBuckets = {};
+    const opaquePixels = [];
+
+    const stepX = Math.max(1, Math.floor(rw / 24));
+    const stepY = Math.max(1, Math.floor(rh / 12));
+
+    for (let py = 0; py < rh; py += stepY) {
+      for (let px = 0; px < rw; px += stepX) {
+        const i = (py * rw + px) * 4;
+        if (imgData[i + 3] < 200) continue; // skip transparent / unpainted pixels
+        const r = imgData[i];
+        const g = imgData[i + 1];
+        const b = imgData[i + 2];
+        opaquePixels.push([r, g, b]);
+
+        // Quantize into 8-level buckets; background dominates ~80-85% of a text box
+        const key = `${r >> 3},${g >> 3},${b >> 3}`;
+        if (!bgBuckets[key]) bgBuckets[key] = { count: 0, r: 0, g: 0, b: 0 };
+        bgBuckets[key].count += 1;
+        bgBuckets[key].r += r;
+        bgBuckets[key].g += g;
+        bgBuckets[key].b += b;
       }
+    }
+
+    if (opaquePixels.length === 0) return fallback;
+
+    let bestBucket = null;
+    for (const key of Object.keys(bgBuckets)) {
+      if (!bestBucket || bgBuckets[key].count > bestBucket.count) {
+        bestBucket = bgBuckets[key];
+      }
+    }
+
+    const bgR = bestBucket.r / bestBucket.count;
+    const bgG = bestBucket.g / bestBucket.count;
+    const bgB = bestBucket.b / bestBucket.count;
+
+    const inkCandidates = [];
+    for (const [r, g, b] of opaquePixels) {
+      const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
+      if (dist > 45) inkCandidates.push({ r, g, b, dist });
     }
 
     let inkR = 17;
@@ -332,18 +335,19 @@ function sampleColorsFromCanvas(canvas, box, unscaledW, unscaledH) {
     let inkB = 39;
     if (inkCandidates.length > 0) {
       inkCandidates.sort((a, b) => b.dist - a.dist);
-      const topSlice = inkCandidates.slice(
+      const top = inkCandidates.slice(
         0,
         Math.max(1, Math.floor(inkCandidates.length * 0.25))
       );
-      inkR = median(topSlice.map((c) => c.r));
-      inkG = median(topSlice.map((c) => c.g));
-      inkB = median(topSlice.map((c) => c.b));
+      inkR = median(top.map((c) => c.r));
+      inkG = median(top.map((c) => c.g));
+      inkB = median(top.map((c) => c.b));
     }
 
     return {
-      bgColor: rgbToHex(medR, medG, medB),
+      bgColor: rgbToHex(bgR, bgG, bgB),
       color: rgbToHex(inkR, inkG, inkB),
+      sampled: true,
     };
   } catch {
     return fallback;
@@ -586,6 +590,7 @@ export default function EditPdf() {
   const [numPages, setNumPages] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageMeta, setPageMeta] = useState({ width: 0, height: 0 });
+  const [pageRendered, setPageRendered] = useState(false);
   const [zoom, setZoom] = useState(1.0);
   const [mobileView, setMobileView] = useState('pdf');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -604,6 +609,7 @@ export default function EditPdf() {
   // Global tool properties
   const [toolColor, setToolColor] = useState('#000000');
   const [boxBgColor, setBoxBgColor] = useState('#FFFFFF');
+  const [boxBgEnabled, setBoxBgEnabled] = useState(true);
   const [highlightColor, setHighlightColor] = useState('#FDE047');
   const [textSize, setTextSize] = useState(14);
   const [isBold, setIsBold] = useState(false);
@@ -615,8 +621,11 @@ export default function EditPdf() {
   const [toast, setToast] = useState(null);
   const [step, setStep] = useState(1);
 
+  // Exported PDF in-page preview state (avoids forced auto-download blocks)
   const [downloadUrl, setDownloadUrl] = useState('');
   const [downloadName, setDownloadName] = useState('');
+  const [previewPages, setPreviewPages] = useState(null);
+  const [previewWidth, setPreviewWidth] = useState(580);
   const downloadUrlRef = useRef('');
 
   // Signature / Stamp modal states
@@ -661,6 +670,23 @@ export default function EditPdf() {
       active = false;
     };
   }, []);
+
+  // Keep Step 4 preview width responsive for mobile & desktop screens
+  useEffect(() => {
+    const updatePreviewWidth = () => {
+      if (typeof window === 'undefined') return;
+      const maxW = Math.min(680, Math.max(260, window.innerWidth - 88));
+      setPreviewWidth(maxW);
+    };
+    updatePreviewWidth();
+    window.addEventListener('resize', updatePreviewWidth);
+    return () => window.removeEventListener('resize', updatePreviewWidth);
+  }, []);
+
+  // Reset canvas-ready flag whenever page, file, zoom, or step changes
+  useEffect(() => {
+    setPageRendered(false);
+  }, [currentPage, activeFileIndex, zoom, step]);
 
   // Lazy-load handwriting fonts only when Signature Modal opens
   useEffect(() => {
@@ -791,6 +817,9 @@ export default function EditPdf() {
     setCurrentPage(1);
     setActiveFileIndex(0);
     setNumPages(null);
+    setPageMeta({ width: 0, height: 0 });
+    setPageRendered(false);
+    setPreviewPages(null);
     setDownloadUrl('');
     setDownloadName('');
     setErrorMsg('');
@@ -831,6 +860,7 @@ export default function EditPdf() {
       setActiveTextEditId(existing.id);
       setToolColor(existing.color);
       setBoxBgColor(existing.bgColor);
+      setBoxBgEnabled(existing.useBgMask !== false);
       setTextSize(Math.round(existing.fontSize));
       setIsBold(existing.isBold);
       setIsItalic(existing.isItalic);
@@ -838,13 +868,17 @@ export default function EditPdf() {
       return;
     }
 
-    const canvasEl = pageContainerRef.current?.querySelector('canvas');
-    const sampled = sampleColorsFromCanvas(
-      canvasEl,
-      run,
-      pageMeta.width,
-      pageMeta.height
-    );
+    const canvasEl = pageContainerRef.current?.querySelector('.react-pdf__Page__canvas');
+    const sampled = pageRendered
+      ? sampleColorsFromCanvas(canvasEl, run, pageMeta.width, pageMeta.height)
+      : { bgColor: '#ffffff', color: '#111827', sampled: false };
+
+    if (!sampled.sampled) {
+      showToast(
+        'Background auto-match was not ready. Use the BG color picker above the text box if needed.',
+        'error'
+      );
+    }
 
     const newEdit = {
       id: run.id,
@@ -868,12 +902,14 @@ export default function EditPdf() {
       origColor: sampled.color,
       color: sampled.color,
       bgColor: sampled.bgColor,
+      useBgMask: sampled.sampled,
     };
 
     setTextEdits((prev) => [...prev, newEdit]);
     setActiveTextEditId(newEdit.id);
     setToolColor(sampled.color);
     setBoxBgColor(sampled.bgColor);
+    setBoxBgEnabled(sampled.sampled);
     setTextSize(Math.round(run.fontSize));
     setIsBold(run.isBold);
     setIsItalic(run.isItalic);
@@ -905,12 +941,19 @@ export default function EditPdf() {
     if (prop === 'isItalic') setIsItalic(value);
     if (prop === 'fontFamily') setFontFamily(value);
     if (prop === 'bgColor') setBoxBgColor(value);
+    if (prop === 'useBgMask') setBoxBgEnabled(value);
     if (prop === 'highlightColor') setHighlightColor(value);
 
     // Sync active existing-text edit if selected
     if (activeTextEditId) {
-      if (prop === 'size') updateTextEdit(activeTextEditId, { fontSize: value });
-      else if (['color', 'bgColor', 'isBold', 'isItalic', 'fontFamily'].includes(prop)) {
+      if (prop === 'size') {
+        updateTextEdit(activeTextEditId, { fontSize: value });
+      } else if (prop === 'bgColor') {
+        setBoxBgEnabled(true);
+        updateTextEdit(activeTextEditId, { bgColor: value, useBgMask: true });
+      } else if (
+        ['color', 'useBgMask', 'isBold', 'isItalic', 'fontFamily'].includes(prop)
+      ) {
         updateTextEdit(activeTextEditId, { [prop]: value });
       }
       return;
@@ -923,6 +966,9 @@ export default function EditPdf() {
         if (active?.type === 'highlight') {
           updateElement(activeElementId, { color: value });
         }
+      } else if (prop === 'bgColor') {
+        setBoxBgEnabled(true);
+        updateElement(activeElementId, { bgColor: value, useBgMask: true });
       } else {
         updateElement(activeElementId, { [prop]: value });
       }
@@ -940,6 +986,7 @@ export default function EditPdf() {
     if (el.isItalic !== undefined) setIsItalic(el.isItalic);
     if (el.fontFamily) setFontFamily(el.fontFamily);
     if (el.bgColor) setBoxBgColor(el.bgColor);
+    if (el.useBgMask !== undefined) setBoxBgEnabled(el.useBgMask);
   };
 
   const addElement = (type) => {
@@ -1025,6 +1072,7 @@ export default function EditPdf() {
       isBold,
       isItalic,
       bgColor: boxBgColor,
+      useBgMask: type === 'replaceText' ? boxBgEnabled : false,
     };
 
     setElements((prev) => [...prev, newElement]);
@@ -1198,20 +1246,22 @@ export default function EditPdf() {
         const page = pdfDoc.getPages()[edit.page - 1];
         const box = page.getCropBox ? page.getCropBox() : { x: 0, y: 0, ...page.getSize() };
 
-        // Cover original text span cleanly with sampled page background
-        const coverX = box.x + edit.x - 1.5;
-        const coverW = edit.width + 3;
-        const coverH = edit.height + 2;
-        const coverY = box.y + box.height - (edit.y - 1) - coverH;
+        // Tight background patch only when BG mask is enabled
+        if (edit.useBgMask !== false) {
+          const coverX = box.x + edit.x - 0.5;
+          const coverW = edit.width + 1;
+          const coverH = edit.height + 0.5;
+          const coverY = box.y + box.height - (edit.y - 0.25) - coverH;
 
-        page.drawRectangle({
-          x: coverX,
-          y: coverY,
-          width: coverW,
-          height: coverH,
-          color: hexToRgb(edit.bgColor || '#FFFFFF'),
-          opacity: 1,
-        });
+          page.drawRectangle({
+            x: coverX,
+            y: coverY,
+            width: coverW,
+            height: coverH,
+            color: hexToRgb(edit.bgColor || '#FFFFFF'),
+            opacity: 1,
+          });
+        }
 
         // Empty text means user deleted the text run visually
         if (edit.value) {
@@ -1257,7 +1307,7 @@ export default function EditPdf() {
         const actualY = box.y + box.height - el.y - actualH;
 
         if (el.type === 'text' || el.type === 'replaceText') {
-          if (el.type === 'replaceText') {
+          if (el.type === 'replaceText' && el.useBgMask !== false) {
             page.drawRectangle({
               x: actualX,
               y: actualY,
@@ -1368,18 +1418,12 @@ export default function EditPdf() {
       const finalPdfBytes = await pdfDoc.save();
       const blob = new Blob([finalPdfBytes], { type: 'application/pdf' });
       const outUrl = URL.createObjectURL(blob);
-      const outName = `Edited_${activeFile.name}`;
+      const outName = `Edited_${sanitizeFileName(activeFile.name)}`;
 
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
       setDownloadUrl(outUrl);
       setDownloadName(outName);
-
-      const link = document.createElement('a');
-      link.href = outUrl;
-      link.download = outName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      setPreviewPages(null);
 
       if (hadUnsupportedChars) {
         showToast(
@@ -1387,9 +1431,10 @@ export default function EditPdf() {
           'error'
         );
       } else {
-        showToast('PDF exported successfully!', 'success');
+        showToast('Edited PDF ready — preview it below or download.', 'success');
       }
 
+      // Render in-page preview first (no forced auto-download popup)
       setStep(4);
     } catch (error) {
       const msg =
@@ -1538,10 +1583,10 @@ export default function EditPdf() {
                   <span className="inline-flex w-8 h-8 rounded-full bg-red-100 text-[#E5322D] font-bold text-sm items-center justify-center mb-3">
                     3
                   </span>
-                  <h3 className="font-bold text-gray-900 mb-2">Export Cleanly</h3>
+                  <h3 className="font-bold text-gray-900 mb-2">Preview & Export Cleanly</h3>
                   <p className="text-sm text-gray-600">
-                    Click Export to mask the replaced lines with their sampled background color and
-                    write your new text, shapes, images, and signatures.
+                    Click Export to mask replaced lines with their sampled background color, inspect
+                    the live preview, and download your updated PDF.
                   </p>
                 </div>
               </div>
@@ -1951,6 +1996,7 @@ export default function EditPdf() {
                           scale={zoom}
                           renderTextLayer={false}
                           renderAnnotationLayer={false}
+                          onRenderSuccess={() => setPageRendered(true)}
                         />
                       </Document>
                     )}
@@ -1984,30 +2030,97 @@ export default function EditPdf() {
                       const topPos = sameSize
                         ? (edit.baselineY - edit.fontSize * 0.9) * zoom
                         : edit.y * zoom;
+                      const showMask = edit.useBgMask !== false;
+                      const barBelow = edit.y * zoom < 36;
 
                       return (
                         <React.Fragment key={edit.id}>
-                          {/* Opaque background mask over original PDF glyphs */}
-                          <div
-                            className="absolute z-15 pointer-events-none"
-                            style={{
-                              left: `${(edit.x - 1.5) * zoom}px`,
-                              top: `${(edit.y - 1) * zoom}px`,
-                              width: `${(edit.width + 3) * zoom}px`,
-                              height: `${(edit.height + 2) * zoom}px`,
-                              backgroundColor: edit.bgColor || '#ffffff',
-                            }}
-                          />
+                          {/* Tight opaque background mask over original PDF glyphs */}
+                          {showMask && (
+                            <div
+                              className="absolute z-[15] pointer-events-none"
+                              style={{
+                                left: `${(edit.x - 0.5) * zoom}px`,
+                                top: `${(edit.y - 0.25) * zoom}px`,
+                                width: `${(edit.width + 1) * zoom}px`,
+                                height: `${(edit.height + 0.5) * zoom}px`,
+                                backgroundColor: edit.bgColor || '#ffffff',
+                              }}
+                            />
+                          )}
 
                           {isActive ? (
                             <div
                               onMouseDown={(e) => e.stopPropagation()}
+                              onTouchStart={(e) => e.stopPropagation()}
                               className="absolute z-30"
                               style={{
                                 left: `${(edit.x - 2) * zoom}px`,
                                 top: `${(edit.y - 2) * zoom}px`,
                               }}
                             >
+                              {/* Mobile-friendly floating BG Patch quick toolbar */}
+                              <div
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onTouchStart={(e) => e.stopPropagation()}
+                                className="absolute left-0 flex items-center gap-1.5 bg-white border border-gray-300 rounded-md px-1.5 py-1 shadow-md w-max z-40"
+                                style={
+                                  barBelow
+                                    ? { top: 'calc(100% + 5px)' }
+                                    : { bottom: 'calc(100% + 5px)' }
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = edit.useBgMask === false;
+                                    setBoxBgEnabled(next);
+                                    updateTextEdit(edit.id, { useBgMask: next });
+                                  }}
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded cursor-pointer ${
+                                    showMask
+                                      ? 'bg-blue-600 text-white'
+                                      : 'bg-gray-200 text-gray-800'
+                                  }`}
+                                  title="Toggle background cover patch"
+                                >
+                                  {showMask ? 'BG On' : 'No Patch'}
+                                </button>
+                                <input
+                                  type="color"
+                                  value={edit.bgColor || '#ffffff'}
+                                  onChange={(e) => {
+                                    setBoxBgColor(e.target.value);
+                                    setBoxBgEnabled(true);
+                                    updateTextEdit(edit.id, {
+                                      bgColor: e.target.value,
+                                      useBgMask: true,
+                                    });
+                                  }}
+                                  className="w-5 h-5 p-0 border border-gray-300 rounded cursor-pointer bg-white"
+                                  title="Match background color"
+                                  aria-label="Match background color"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={(e) => revertTextEdit(e, edit.id)}
+                                  title="Revert to original text"
+                                  aria-label="Revert to original text"
+                                  className="p-0.5 text-gray-600 hover:text-[#E5322D] cursor-pointer"
+                                >
+                                  <RotateCcw size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={commitActiveTextEdit}
+                                  title="Done editing line"
+                                  aria-label="Done editing line"
+                                  className="p-0.5 text-green-600 hover:text-green-800 cursor-pointer"
+                                >
+                                  <Check size={14} />
+                                </button>
+                              </div>
+
                               <input
                                 type="text"
                                 autoFocus
@@ -2032,20 +2145,13 @@ export default function EditPdf() {
                                   fontWeight: edit.isBold ? 'bold' : 'normal',
                                   fontStyle: edit.isItalic ? 'italic' : 'normal',
                                   color: edit.color,
-                                  backgroundColor: edit.bgColor || '#ffffff',
+                                  backgroundColor: showMask
+                                    ? edit.bgColor || '#ffffff'
+                                    : 'rgba(255,255,255,0.78)',
                                   lineHeight: 1.15,
                                 }}
                                 className="px-0.5 border border-blue-600 ring-2 ring-blue-300/60 outline-none rounded-[2px] shadow-sm"
                               />
-                              <button
-                                type="button"
-                                onMouseDown={(e) => e.stopPropagation()}
-                                onClick={(e) => revertTextEdit(e, edit.id)}
-                                title="Revert to original text"
-                                className="absolute -top-3 -right-3 bg-white border border-gray-300 text-gray-700 hover:text-[#E5322D] rounded-full p-1 shadow cursor-pointer"
-                              >
-                                <RotateCcw size={11} />
-                              </button>
                             </div>
                           ) : (
                             <div
@@ -2068,7 +2174,9 @@ export default function EditPdf() {
                                 fontStyle: edit.isItalic ? 'italic' : 'normal',
                                 color: edit.color,
                                 backgroundColor:
-                                  edit.value === '' ? 'transparent' : edit.bgColor || '#ffffff',
+                                  edit.value === '' || !showMask
+                                    ? 'transparent'
+                                    : edit.bgColor || '#ffffff',
                                 lineHeight: 1.15,
                               }}
                             >
@@ -2142,7 +2250,9 @@ export default function EditPdf() {
                               el.type === 'highlight'
                                 ? el.color
                                 : el.type === 'replaceText'
-                                ? el.bgColor
+                                ? el.useBgMask !== false
+                                  ? el.bgColor
+                                  : 'transparent'
                                 : undefined,
                             opacity: el.type === 'highlight' ? 0.5 : 1,
                             pointerEvents: editorMode === 'editText' ? 'none' : 'auto',
@@ -2363,21 +2473,32 @@ export default function EditPdf() {
                     </div>
                   </div>
 
-                  {/* Background Mask Color */}
+                  {/* Background Mask Color + On/Off Toggle */}
                   <div>
                     <p className="text-xs font-bold text-gray-800 mb-2 flex items-center gap-1.5">
                       <Square size={14} className="text-[#E5322D]" /> Background Match Color
                     </p>
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handlePropChange('useBgMask', !boxBgEnabled)}
+                        className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border transition cursor-pointer shrink-0 ${
+                          boxBgEnabled
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-gray-100 text-gray-700 border-gray-300'
+                        }`}
+                      >
+                        {boxBgEnabled ? 'BG On' : 'No Patch'}
+                      </button>
                       <input
                         type="color"
                         value={boxBgColor}
                         onChange={(e) => handlePropChange('bgColor', e.target.value)}
                         aria-label="Pick background mask color"
-                        className="w-9 h-9 p-0 border border-gray-300 rounded cursor-pointer bg-white"
+                        className="w-9 h-9 p-0 border border-gray-300 rounded cursor-pointer bg-white shrink-0"
                       />
-                      <span className="text-[11px] font-medium text-gray-500">
-                        Auto-sampled on click; tweak manually if needed
+                      <span className="text-[11px] font-medium text-gray-500 leading-tight">
+                        Toggle off if you see a patch
                       </span>
                     </div>
                   </div>
@@ -2500,19 +2621,19 @@ export default function EditPdf() {
           </div>
         )}
 
-        {/* STEP 4: DOWNLOAD COMPLETE */}
+        {/* STEP 4: IN-PAGE LIVE PREVIEW + MANUAL DOWNLOAD */}
         {step === 4 && (
-          <div className="max-w-2xl w-full mx-auto px-4 py-16 text-center">
-            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-8 sm:p-10">
-              <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-5">
-                <CheckCircle2 size={36} className="text-green-600" />
+          <div className="max-w-4xl w-full mx-auto px-4 py-10 text-center">
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 sm:p-8">
+              <div className="w-14 h-14 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <CheckCircle2 size={32} className="text-green-600" />
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-3 tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-2 tracking-tight">
                 Your Edited PDF is Ready!
               </h2>
-              <p className="text-sm sm:text-base text-gray-600 mb-7">
-                Your text replacements, drawings, images, and annotations have been embedded
-                locally inside your browser.
+              <p className="text-sm text-gray-600 mb-6">
+                Inspect the live rendered preview below, or download the file directly to your
+                device.
               </p>
 
               <div className="flex flex-wrap justify-center gap-3 mb-6">
@@ -2522,7 +2643,7 @@ export default function EditPdf() {
                     download={downloadName || 'Edited_Document.pdf'}
                     className="inline-flex items-center gap-2 bg-[#E5322D] hover:bg-red-700 text-white font-bold px-6 py-3 rounded-xl shadow-sm transition"
                   >
-                    <Download size={18} /> Download PDF Again
+                    <Download size={18} /> Download PDF
                   </a>
                 )}
                 <button
@@ -2533,6 +2654,36 @@ export default function EditPdf() {
                   <RefreshCw size={17} /> Edit Another File
                 </button>
               </div>
+
+              {downloadUrl && workerReady && (
+                <div className="w-full max-h-[60vh] overflow-auto bg-gray-200 dark:bg-slate-900 border border-gray-300 rounded-xl p-3 sm:p-5 mb-6 flex flex-col items-center gap-4">
+                  <Document
+                    file={downloadUrl}
+                    onLoadSuccess={({ numPages: total }) => setPreviewPages(total)}
+                    loading={<p className="text-sm text-gray-600 py-6">Rendering live preview...</p>}
+                    error={
+                      <p className="text-sm text-red-600 py-6">
+                        Preview could not load. Please use the Download PDF button above.
+                      </p>
+                    }
+                  >
+                    {Array.from({ length: previewPages || 0 }, (_, idx) => (
+                      <div
+                        key={idx}
+                        className="shadow-md mb-4 inline-block"
+                        style={{ backgroundColor: '#ffffff' }}
+                      >
+                        <Page
+                          pageNumber={idx + 1}
+                          width={previewWidth}
+                          renderTextLayer={false}
+                          renderAnnotationLayer={false}
+                        />
+                      </div>
+                    ))}
+                  </Document>
+                </div>
+              )}
 
               <div className="flex flex-wrap justify-center gap-4 text-xs font-semibold text-gray-600 pt-4 border-t border-gray-100">
                 <Link href="/protect-pdf" className="hover:text-[#E5322D] transition">
