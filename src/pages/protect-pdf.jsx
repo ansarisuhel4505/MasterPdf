@@ -1,7 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Head from 'next/head';
+import { useRouter } from 'next/router';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import ChainActions from '../components/ChainActions';
+import { consumeChainFile } from '../lib/toolChain';
 import {
   UploadCloud,
   FileText,
@@ -27,6 +30,7 @@ function sanitizeBaseName(name = 'document.pdf') {
 }
 
 export default function ProtectPdf() {
+  const router = useRouter();
   const [file, setFile] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isProtecting, setIsProtecting] = useState(false);
@@ -49,6 +53,18 @@ export default function ProtectPdf() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  // Auto-load PDF handed off from another MasterPdf tool (?chain=1)
+  useEffect(() => {
+    if (!router.isReady || router.query.chain !== '1') return;
+    consumeChainFile().then((handoff) => {
+      if (handoff?.file) {
+        loadFile(handoff.file);
+        showToast('Loaded file from previous tool!');
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router.isReady, router.query.chain]);
 
   const loadFile = (selectedFile) => {
     if (!selectedFile) return;
@@ -338,6 +354,12 @@ export default function ProtectPdf() {
                           <RefreshCw size={14} /> New
                         </button>
                       </div>
+
+                      <ChainActions
+                        fileUrl={resultUrl}
+                        fileName={resultName}
+                        currentTool="protect-pdf"
+                      />
                     </div>
                   )}
                 </div>
