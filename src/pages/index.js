@@ -111,6 +111,15 @@ const ALL_TOOLS = [
     category: 'Convert PDF',
   },
   {
+    title: 'Exam & Form Kit',
+    href: '/exam-form-kit',
+    desc: 'UPSC, SSC, GATE, Passport & PAN photo/sign resizer, self-attested stamp & target-KB PDF.',
+    color: 'text-red-600',
+    badge: 'New!',
+    icon: FileDigit,
+    category: 'Workflows',
+  },
+  {
     title: 'Excel to PDF',
     href: '/excel-to-pdf',
     desc: 'Convert XLS and XLSX spreadsheets into print-ready PDF documents.',
