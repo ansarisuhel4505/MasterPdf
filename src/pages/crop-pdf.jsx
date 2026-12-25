@@ -1,6 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Head from 'next/head';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/router';
+import ChainActions from '../components/ChainActions';
+import { consumeChainFile } from '../lib/toolChain';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { PDFDocument } from 'pdf-lib';
@@ -59,6 +62,14 @@ function parsePageRange(input, totalPages) {
 const DEFAULT_CROP = { x: 5, y: 5, width: 90, height: 90 }; // percentages (0-100)
 
 export default function CropPdf() {
+  const router = useRouter();
+useEffect(() => {
+  if (!router.isReady || router.query.chain !== '1') return;
+  consumeChainFile().then((handoff) => {
+    if (handoff?.file) loadPdf(handoff.file);
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [router.isReady, router.query.chain]);
   const [workerReady, setWorkerReady] = useState(false);
   const [file, setFile] = useState(null);
   const [fileUrl, setFileUrl] = useState('');
@@ -699,6 +710,11 @@ export default function CropPdf() {
                         <RefreshCw size={13} /> New
                       </button>
                     </div>
+                    <ChainActions
+  fileUrl={resultUrl}
+  fileName={resultName}
+  currentTool="crop-pdf"
+/>
                   </div>
                 )}
               </aside>
