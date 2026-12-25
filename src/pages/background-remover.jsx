@@ -27,6 +27,8 @@ import {
   Wand2,
 } from 'lucide-react';
 
+const PAGE_URL = 'https://pdftools.suhelansari.tech/background-remover';
+
 const PRESET_BGS = [
   { id: 'bg1', url: 'https://images.unsplash.com/photo-1616423640778-28d1b53229bd?auto=format&fit=crop&w=800&q=80', name: 'Luxury Studio' },
   { id: 'bg2', url: 'https://images.unsplash.com/photo-1508615039623-a25605d2b022?auto=format&fit=crop&w=800&q=80', name: 'Clean White' },
@@ -83,18 +85,15 @@ function ToastProvider({ children }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const addToast = useCallback(
-    (message, type = 'info', duration = 3000) => {
-      const id = Date.now() + Math.random();
-      setToasts((prev) => [...prev, { id, message, type }]);
-      const timer = setTimeout(() => {
-        timersRef.current.delete(id);
-        setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, duration);
-      timersRef.current.set(id, timer);
-    },
-    []
-  );
+  const addToast = useCallback((message, type = 'info', duration = 3000) => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    const timer = setTimeout(() => {
+      timersRef.current.delete(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, duration);
+    timersRef.current.set(id, timer);
+  }, []);
 
   useEffect(() => {
     const timers = timersRef.current;
@@ -160,6 +159,12 @@ const DEFAULT_STUDIO_STATE = {
   featherEdges: false,
   featherAmount: 3,
 };
+
+function sanitizeBaseName(name = 'image') {
+  const withoutExt = String(name).replace(/\.[^/.]+$/, '');
+  const cleaned = withoutExt.replace(/\s+/g, '_').replace(/[^a-zA-Z0-9._-]/g, '');
+  return cleaned || 'image';
+}
 
 function BgRemover() {
   const { addToast } = useToast();
@@ -247,13 +252,16 @@ function BgRemover() {
     setFeatherAmount(state.featherAmount);
   }, []);
 
-  const pushHistory = useCallback((stateObj) => {
-    setHistory((prev) => {
-      const nextHist = [...prev.slice(0, historyIndex + 1), stateObj].slice(-20);
-      setHistoryIndex(nextHist.length - 1);
-      return nextHist;
-    });
-  }, [historyIndex]);
+  const pushHistory = useCallback(
+    (stateObj) => {
+      setHistory((prev) => {
+        const nextHist = [...prev.slice(0, historyIndex + 1), stateObj].slice(-20);
+        setHistoryIndex(nextHist.length - 1);
+        return nextHist;
+      });
+    },
+    [historyIndex]
+  );
 
   const undo = useCallback(() => {
     if (historyIndex > 0) {
@@ -315,15 +323,8 @@ function BgRemover() {
         return;
       }
 
-      if (
-        validFiles.some(
-          (f) => f.type === 'image/heic' || f.type === 'image/heif'
-        )
-      ) {
-        addToast(
-          'HEIC files may not decode in all browsers; PNG/JPEG is safest.',
-          'warning'
-        );
+      if (validFiles.some((f) => f.type === 'image/heic' || f.type === 'image/heif')) {
+        addToast('HEIC files may not decode in all browsers; PNG/JPEG is safest.', 'warning');
       }
 
       const wrapped = validFiles.map((f) => ({
@@ -410,10 +411,7 @@ function BgRemover() {
       addToast('Background removed successfully!', 'success');
     } catch (err) {
       console.error('BG Removal Error:', err);
-      addToast(
-        'Failed to remove background. Please try a different image.',
-        'error'
-      );
+      addToast('Failed to remove background. Please try a different image.', 'error');
     } finally {
       setIsProcessing(false);
     }
@@ -433,7 +431,7 @@ function BgRemover() {
     if (!processedBlob) return;
 
     const fgObjectUrl = URL.createObjectURL(processedBlob);
-    const img = new Image();
+    const img = new window.Image();
     img.src = fgObjectUrl;
 
     try {
@@ -458,7 +456,7 @@ function BgRemover() {
         outHeight = parsedH;
       }
 
-      const reflHeight = reflectionEnabled ? Math.floor(outHeight * 0.35) : 0;
+      const reflHeight = reflectionEnabled ? Math.floor(outHeight * 0.3) : 0;
       const canvas = document.createElement('canvas');
       canvas.width = outWidth;
       canvas.height = outHeight + reflHeight;
@@ -488,7 +486,7 @@ function BgRemover() {
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       } else if (bgType === 'image' && typeof bgValue === 'string' && bgValue) {
-        const bgImg = new Image();
+        const bgImg = new window.Image();
         bgImg.crossOrigin = 'anonymous';
         bgImg.src = bgValue;
         const loaded = await new Promise((resolve) => {
@@ -502,10 +500,7 @@ function BgRemover() {
           }
           const canvasRatio = outWidth / outHeight;
           const imgRatio = bgImg.width / bgImg.height;
-          let drawWidth;
-          let drawHeight;
-          let offsetX;
-          let offsetY;
+          let drawWidth, drawHeight, offsetX, offsetY;
 
           if (canvasRatio > imgRatio) {
             drawWidth = outWidth;
@@ -539,12 +534,14 @@ function BgRemover() {
 
       if (reflectionEnabled && reflHeight > 0) {
         ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, outHeight, outWidth, reflHeight);
+        ctx.clip();
         ctx.translate(0, outHeight * 2);
         ctx.scale(1, -1);
         ctx.globalAlpha = reflectionOpacity;
         ctx.drawImage(fgCanvas, 0, 0, outWidth, outHeight);
         ctx.restore();
-        ctx.globalAlpha = 1;
       }
 
       const effectiveFormat = format === 'png' && targetKb ? 'webp' : format;
@@ -560,10 +557,7 @@ function BgRemover() {
 
       if (targetNum > 0) {
         const targetBytes = targetNum * 1024;
-        let minQ = 0.05;
-        let maxQ = 1.0;
-        let currentQ = 0.8;
-
+        let minQ = 0.05, maxQ = 1.0, currentQ = 0.8;
         for (let i = 0; i < 8; i += 1) {
           finalResultBlob = await getCanvasBlob(canvas, mimeType, currentQ * 100);
           if (!finalResultBlob) break;
@@ -585,26 +579,10 @@ function BgRemover() {
       URL.revokeObjectURL(fgObjectUrl);
     }
   }, [
-    processedBlob,
-    bgType,
-    bgValue,
-    format,
-    quality,
-    targetKb,
-    resizeWidth,
-    resizeHeight,
-    shadowEnabled,
-    shadowBlur,
-    shadowColor,
-    shadowOffsetX,
-    shadowOffsetY,
-    reflectionEnabled,
-    reflectionOpacity,
-    backgroundBlur,
-    featherEdges,
-    featherAmount,
-    addToast,
-    revokeUrl,
+    processedBlob, bgType, bgValue, format, quality, targetKb, resizeWidth, resizeHeight,
+    shadowEnabled, shadowBlur, shadowColor, shadowOffsetX, shadowOffsetY,
+    reflectionEnabled, reflectionOpacity, backgroundBlur, featherEdges, featherAmount,
+    addToast, revokeUrl,
   ]);
 
   useEffect(() => {
@@ -614,23 +592,9 @@ function BgRemover() {
       skipNextHistoryPushRef.current = false;
     } else {
       pushHistory({
-        bgType,
-        bgValue,
-        format,
-        quality,
-        targetKb,
-        resizeWidth,
-        resizeHeight,
-        shadowEnabled,
-        shadowBlur,
-        shadowColor,
-        shadowOffsetX,
-        shadowOffsetY,
-        reflectionEnabled,
-        reflectionOpacity,
-        backgroundBlur,
-        featherEdges,
-        featherAmount,
+        bgType, bgValue, format, quality, targetKb, resizeWidth, resizeHeight,
+        shadowEnabled, shadowBlur, shadowColor, shadowOffsetX, shadowOffsetY,
+        reflectionEnabled, reflectionOpacity, backgroundBlur, featherEdges, featherAmount,
       });
     }
 
@@ -639,40 +603,24 @@ function BgRemover() {
     }, 250);
     return () => clearTimeout(timer);
   }, [
-    processedBlob,
-    isProcessing,
-    bgType,
-    bgValue,
-    format,
-    quality,
-    targetKb,
-    resizeWidth,
-    resizeHeight,
-    shadowEnabled,
-    shadowBlur,
-    shadowColor,
-    shadowOffsetX,
-    shadowOffsetY,
-    reflectionEnabled,
-    reflectionOpacity,
-    backgroundBlur,
-    featherEdges,
-    featherAmount,
-    pushHistory,
-    applyEditsAndCompress,
+    processedBlob, isProcessing, bgType, bgValue, format, quality, targetKb, resizeWidth, resizeHeight,
+    shadowEnabled, shadowBlur, shadowColor, shadowOffsetX, shadowOffsetY,
+    reflectionEnabled, reflectionOpacity, backgroundBlur, featherEdges, featherAmount,
+    pushHistory, applyEditsAndCompress,
   ]);
 
   const handleDownload = useCallback(() => {
     if (!finalPreviewUrl) return;
     const ext = format === 'png' && targetKb ? 'webp' : format;
+    const baseName = sanitizeBaseName(files[currentIndex]?.file?.name || 'image');
     const link = document.createElement('a');
     link.href = finalPreviewUrl;
-    link.download = `MasterPdf_Studio_${Date.now()}.${ext}`;
+    link.download = `MasterPdf_${baseName}_bg.${ext}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     addToast('Download started!', 'success');
-  }, [finalPreviewUrl, format, targetKb, addToast]);
+  }, [finalPreviewUrl, format, targetKb, files, currentIndex, addToast]);
 
   useEffect(() => {
     const handleKey = (e) => {
@@ -694,23 +642,9 @@ function BgRemover() {
   const savePreset = () => {
     const preset = {
       name: `Preset ${savedPresets.length + 1}`,
-      bgType,
-      bgValue,
-      format,
-      quality,
-      targetKb,
-      resizeWidth,
-      resizeHeight,
-      shadowEnabled,
-      shadowBlur,
-      shadowColor,
-      shadowOffsetX,
-      shadowOffsetY,
-      reflectionEnabled,
-      reflectionOpacity,
-      backgroundBlur,
-      featherEdges,
-      featherAmount,
+      bgType, bgValue, format, quality, targetKb, resizeWidth, resizeHeight,
+      shadowEnabled, shadowBlur, shadowColor, shadowOffsetX, shadowOffsetY,
+      reflectionEnabled, reflectionOpacity, backgroundBlur, featherEdges, featherAmount,
     };
     setSavedPresets((prev) => [...prev, preset]);
     addToast('Preset saved!', 'success');
@@ -760,6 +694,11 @@ function BgRemover() {
     <div className="min-h-screen flex flex-col font-sans bg-[#F5F5F7] overflow-x-hidden w-full">
       <Head>
         <title>Pro AI Background Remover | MasterPdf</title>
+        <meta
+          name="description"
+          content="Remove image backgrounds locally in your browser using AI WebAssembly. Add custom colors, gradients, shadows, reflections, and compress to exact KB."
+        />
+        <link rel="canonical" href={PAGE_URL} key="canonical" />
       </Head>
       <Navbar />
 
@@ -769,7 +708,7 @@ function BgRemover() {
             Pro Background Studio
           </h1>
           <p className="text-gray-600">
-            Remove background, apply wallpapers, and compress to exact KB.
+            Remove background locally in your browser, apply wallpapers, and compress to exact KB.
           </p>
         </div>
 
@@ -862,10 +801,7 @@ function BgRemover() {
 
                   {isProcessing ? (
                     <div className="flex-1 w-full flex flex-col items-center justify-center bg-gray-50 rounded-xl border p-10">
-                      <RefreshCw
-                        size={50}
-                        className="text-blue-600 animate-spin mb-4"
-                      />
+                      <RefreshCw size={50} className="text-blue-600 animate-spin mb-4" />
                       <p className="font-bold text-gray-800 text-lg">{loadingText}</p>
                       <div className="w-full max-w-xs bg-gray-200 rounded-full h-3 mt-4">
                         <div
@@ -913,17 +849,11 @@ function BgRemover() {
                       onMouseLeave={handlePanEnd}
                       onTouchStart={(e) => {
                         e.preventDefault();
-                        handlePanStart({
-                          clientX: e.touches[0].clientX,
-                          clientY: e.touches[0].clientY,
-                        });
+                        handlePanStart({ clientX: e.touches[0].clientX, clientY: e.touches[0].clientY });
                       }}
                       onTouchMove={(e) => {
                         e.preventDefault();
-                        handlePanMove({
-                          clientX: e.touches[0].clientX,
-                          clientY: e.touches[0].clientY,
-                        });
+                        handlePanMove({ clientX: e.touches[0].clientX, clientY: e.touches[0].clientY });
                       }}
                       onTouchEnd={handlePanEnd}
                     >
@@ -933,12 +863,9 @@ function BgRemover() {
                         className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
                         draggable="false"
                       />
-
                       <div
                         className="absolute inset-0 overflow-hidden pointer-events-none select-none"
-                        style={{
-                          clipPath: `inset(0 ${100 - sliderPosition}% 0 0)`,
-                        }}
+                        style={{ clipPath: `inset(0 ${100 - sliderPosition}% 0 0)` }}
                       >
                         <div className="absolute inset-0 bg-white" />
                         <img
@@ -948,7 +875,6 @@ function BgRemover() {
                           draggable="false"
                         />
                       </div>
-
                       <input
                         type="range"
                         min="0"
@@ -959,7 +885,6 @@ function BgRemover() {
                         onTouchStart={(e) => e.stopPropagation()}
                         className="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize z-20"
                       />
-
                       <div
                         className="absolute top-0 bottom-0 w-1 bg-white shadow-[0_0_10px_rgba(0,0,0,0.5)] z-10 flex flex-col justify-center items-center pointer-events-none"
                         style={{ left: `calc(${sliderPosition}% - 2px)` }}
@@ -969,37 +894,22 @@ function BgRemover() {
                           <ChevronRight size={14} />
                         </div>
                       </div>
-
                       <span className="absolute bottom-3 left-3 bg-black/60 text-white text-[10px] font-bold px-2 py-1 rounded">
                         Original
                       </span>
                       <span className="absolute bottom-3 right-3 bg-black/60 text-white text-[10px] font-bold px-2 py-1 rounded">
                         Removed
                       </span>
-
                       <div className="absolute top-3 right-3 flex flex-col gap-2 z-20">
-                        <button
-                          type="button"
-                          onClick={handleZoomIn}
-                          aria-label="Zoom in"
-                          className="p-2 bg-white rounded-full shadow hover:bg-gray-100 cursor-pointer"
-                        >
+                        <button type="button" onClick={handleZoomIn} aria-label="Zoom in" className="p-2 bg-white rounded-full shadow hover:bg-gray-100 cursor-pointer">
                           <ZoomIn size={18} />
                         </button>
-                        <button
-                          type="button"
-                          onClick={handleZoomOut}
-                          aria-label="Zoom out"
-                          className="p-2 bg-white rounded-full shadow hover:bg-gray-100 cursor-pointer"
-                        >
+                        <button type="button" onClick={handleZoomOut} aria-label="Zoom out" className="p-2 bg-white rounded-full shadow hover:bg-gray-100 cursor-pointer">
                           <ZoomOut size={18} />
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            setZoom(1);
-                            setPan({ x: 0, y: 0 });
-                          }}
+                          onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
                           aria-label="Reset view"
                           className="p-2 bg-white rounded-full shadow hover:bg-gray-100 cursor-pointer"
                         >
@@ -1013,85 +923,51 @@ function BgRemover() {
             </div>
 
             {/* Wallpaper Gallery */}
-            <div
-              className={`bg-white border border-gray-200 rounded-2xl shadow-sm p-5 transition-opacity ${
-                !processedBlob ? 'opacity-40 pointer-events-none' : ''
-              }`}
-            >
+            <div className={`bg-white border border-gray-200 rounded-2xl shadow-sm p-5 transition-opacity ${!processedBlob ? 'opacity-40 pointer-events-none' : ''}`}>
               <h3 className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
                 <ImagePlus size={16} /> Instant Backgrounds
               </h3>
               <div className="flex gap-3 overflow-x-auto pb-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setBgType('transparent');
-                    setBgValue('');
-                  }}
+                  onClick={() => { setBgType('transparent'); setBgValue(''); }}
                   className={`flex-shrink-0 w-20 h-16 rounded-xl border-2 overflow-hidden flex items-center justify-center cursor-pointer ${
-                    bgType === 'transparent'
-                      ? 'border-blue-600 bg-blue-50'
-                      : 'border-gray-200 bg-gray-50 hover:bg-gray-100'
+                    bgType === 'transparent' ? 'border-blue-600 bg-blue-50' : 'border-gray-200 bg-gray-50 hover:bg-gray-100'
                   }`}
                 >
-                  <span className="bg-white/80 text-[10px] font-bold px-1 rounded shadow-sm">
-                    None
-                  </span>
+                  <span className="bg-white/80 text-[10px] font-bold px-1 rounded shadow-sm">None</span>
                 </button>
-
                 {PRESET_BGS.map((bg) => (
                   <button
                     key={bg.id}
                     type="button"
-                    onClick={() => {
-                      setBgType('image');
-                      setBgValue(bg.url);
-                    }}
+                    onClick={() => { setBgType('image'); setBgValue(bg.url); }}
                     className={`flex-shrink-0 w-24 h-16 rounded-xl border-2 overflow-hidden relative group cursor-pointer ${
-                      bgType === 'image' && bgValue === bg.url
-                        ? 'border-blue-600 shadow-md'
-                        : 'border-transparent hover:scale-105 transition'
+                      bgType === 'image' && bgValue === bg.url ? 'border-blue-600 shadow-md' : 'border-transparent hover:scale-105 transition'
                     }`}
                   >
-                    <img
-                      src={bg.url}
-                      className="w-full h-full object-cover"
-                      alt={bg.name}
-                    />
+                    <img src={bg.url} className="w-full h-full object-cover" alt={bg.name} />
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
-                      <span className="text-white text-[9px] font-bold text-center px-1">
-                        {bg.name}
-                      </span>
+                      <span className="text-white text-[9px] font-bold text-center px-1">{bg.name}</span>
                     </div>
                   </button>
                 ))}
               </div>
 
-              <h4 className="text-xs font-bold text-gray-600 mt-4 mb-2">
-                Gradient Backgrounds
-              </h4>
+              <h4 className="text-xs font-bold text-gray-600 mt-4 mb-2">Gradient Backgrounds</h4>
               <div className="flex gap-3 overflow-x-auto pb-2">
                 {PRESET_GRADIENTS.map((grad) => (
                   <button
                     key={grad.id}
                     type="button"
-                    onClick={() => {
-                      setBgType('gradient');
-                      setBgValue(grad.colors);
-                    }}
+                    onClick={() => { setBgType('gradient'); setBgValue(grad.colors); }}
                     className={`flex-shrink-0 w-24 h-16 rounded-xl border-2 overflow-hidden relative group cursor-pointer ${
-                      activeGradientKey === grad.colors.join(',')
-                        ? 'border-blue-600 shadow-md'
-                        : 'border-transparent hover:scale-105 transition'
+                      activeGradientKey === grad.colors.join(',') ? 'border-blue-600 shadow-md' : 'border-transparent hover:scale-105 transition'
                     }`}
-                    style={{
-                      background: `linear-gradient(135deg, ${grad.colors[0]} 0%, ${grad.colors[1]} 100%)`,
-                    }}
+                    style={{ background: `linear-gradient(135deg, ${grad.colors[0]} 0%, ${grad.colors[1]} 100%)` }}
                   >
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-white text-[9px] font-bold text-center px-1 drop-shadow">
-                        {grad.name}
-                      </span>
+                      <span className="text-white text-[9px] font-bold text-center px-1 drop-shadow">{grad.name}</span>
                     </div>
                   </button>
                 ))}
@@ -1104,12 +980,7 @@ function BgRemover() {
             <h2 className="font-bold text-lg mb-6 flex items-center gap-2 border-b pb-3">
               <Settings size={20} /> Output Tuning
             </h2>
-
-            <div
-              className={`space-y-6 ${
-                !processedBlob ? 'opacity-40 pointer-events-none' : ''
-              }`}
-            >
+            <div className={`space-y-6 ${!processedBlob ? 'opacity-40 pointer-events-none' : ''}`}>
               <div>
                 <label className="flex text-sm font-bold text-gray-700 mb-2 items-center gap-2">
                   <Palette size={16} /> Solid Color / Gradient
@@ -1118,32 +989,19 @@ function BgRemover() {
                   <input
                     type="color"
                     value={bgType === 'color' && typeof bgValue === 'string' ? bgValue : '#ffffff'}
-                    onChange={(e) => {
-                      setBgType('color');
-                      setBgValue(e.target.value);
-                    }}
+                    onChange={(e) => { setBgType('color'); setBgValue(e.target.value); }}
                     className="absolute w-full h-full opacity-0 cursor-pointer"
                   />
                   <div
                     className={`w-full h-12 rounded-lg border-2 shadow-sm flex items-center justify-center font-mono text-sm font-bold transition-all ${
-                      bgType === 'color'
-                        ? 'border-blue-600'
-                        : 'border-gray-200 bg-white'
+                      bgType === 'color' ? 'border-blue-600' : 'border-gray-200 bg-white'
                     }`}
                     style={{
-                      backgroundColor:
-                        bgType === 'color' && typeof bgValue === 'string'
-                          ? bgValue
-                          : '#fff',
-                      color:
-                        bgType === 'color' && bgValue !== '#ffffff'
-                          ? '#fff'
-                          : '#475569',
+                      backgroundColor: bgType === 'color' && typeof bgValue === 'string' ? bgValue : '#fff',
+                      color: bgType === 'color' && bgValue !== '#ffffff' ? '#fff' : '#475569',
                     }}
                   >
-                    {bgType === 'color' && typeof bgValue === 'string'
-                      ? bgValue.toUpperCase()
-                      : 'Pick Custom Color'}
+                    {bgType === 'color' && typeof bgValue === 'string' ? bgValue.toUpperCase() : 'Pick Custom Color'}
                   </div>
                 </div>
                 <div className="mt-2 flex gap-2">
@@ -1151,9 +1009,7 @@ function BgRemover() {
                     type="button"
                     onClick={() => {
                       setBgType('gradient');
-                      if (!Array.isArray(bgValue)) {
-                        setBgValue(PRESET_GRADIENTS[0].colors);
-                      }
+                      if (!Array.isArray(bgValue)) setBgValue(PRESET_GRADIENTS[0].colors);
                     }}
                     className="px-3 py-1 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold hover:bg-blue-100 cursor-pointer"
                   >
@@ -1161,10 +1017,7 @@ function BgRemover() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setBgType('transparent');
-                      setBgValue('');
-                    }}
+                    onClick={() => { setBgType('transparent'); setBgValue(''); }}
                     className="px-3 py-1 bg-gray-100 text-gray-700 rounded-lg text-xs font-bold hover:bg-gray-200 cursor-pointer"
                   >
                     Transparent
@@ -1193,9 +1046,7 @@ function BgRemover() {
               </div>
 
               <div className="p-4 bg-indigo-50 border border-indigo-100 rounded-xl">
-                <label className="flex text-sm font-bold text-indigo-900 mb-2">
-                  Target Size in KB (Optional)
-                </label>
+                <label className="flex text-sm font-bold text-indigo-900 mb-2">Target Size in KB (Optional)</label>
                 <input
                   type="number"
                   min="1"
@@ -1211,12 +1062,8 @@ function BgRemover() {
 
               <div className={`pt-2 ${targetKb ? 'opacity-30' : ''}`}>
                 <label className="flex justify-between text-sm font-bold text-gray-700 mb-2">
-                  <span className="flex items-center gap-2">
-                    <Sliders size={16} /> Manual Quality
-                  </span>
-                  <span className="text-blue-600 bg-blue-50 px-2 rounded">
-                    {quality}%
-                  </span>
+                  <span className="flex items-center gap-2"><Sliders size={16} /> Manual Quality</span>
+                  <span className="text-blue-600 bg-blue-50 px-2 rounded">{quality}%</span>
                 </label>
                 <input
                   type="range"
@@ -1234,190 +1081,69 @@ function BgRemover() {
                   <Layers size={16} /> Resize Output (Optional)
                 </label>
                 <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="Width"
-                    value={resizeWidth}
-                    onChange={(e) => setResizeWidth(e.target.value)}
-                    className="w-1/2 p-2 border rounded-lg text-sm"
-                  />
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="Height"
-                    value={resizeHeight}
-                    onChange={(e) => setResizeHeight(e.target.value)}
-                    className="w-1/2 p-2 border rounded-lg text-sm"
-                  />
+                  <input type="number" min="1" placeholder="Width" value={resizeWidth} onChange={(e) => setResizeWidth(e.target.value)} className="w-1/2 p-2 border rounded-lg text-sm" />
+                  <input type="number" min="1" placeholder="Height" value={resizeHeight} onChange={(e) => setResizeHeight(e.target.value)} className="w-1/2 p-2 border rounded-lg text-sm" />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResizeWidth('');
-                    setResizeHeight('');
-                  }}
-                  className="mt-1 text-xs text-gray-500 hover:text-red-500 font-bold cursor-pointer"
-                >
+                <button type="button" onClick={() => { setResizeWidth(''); setResizeHeight(''); }} className="mt-1 text-xs text-gray-500 hover:text-red-500 font-bold cursor-pointer">
                   Clear
                 </button>
               </div>
 
               <div className="border-t border-gray-200 pt-4 space-y-4">
-                <h3 className="text-sm font-bold flex items-center gap-2">
-                  <Wand2 size={16} /> Effects
-                </h3>
+                <h3 className="text-sm font-bold flex items-center gap-2"><Wand2 size={16} /> Effects</h3>
                 <label className="flex items-center justify-between text-sm">
                   <span>Drop Shadow</span>
-                  <input
-                    type="checkbox"
-                    checked={shadowEnabled}
-                    onChange={(e) => setShadowEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-blue-600"
-                  />
+                  <input type="checkbox" checked={shadowEnabled} onChange={(e) => setShadowEnabled(e.target.checked)} className="w-4 h-4 accent-blue-600" />
                 </label>
                 {shadowEnabled && (
                   <div className="flex gap-2">
-                    <input
-                      type="color"
-                      value={shadowColor}
-                      onChange={(e) => setShadowColor(e.target.value)}
-                      className="w-8 h-8 border rounded"
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      value={shadowBlur}
-                      onChange={(e) => setShadowBlur(Number(e.target.value))}
-                      className="w-20 p-1 border rounded text-sm"
-                      title="Blur"
-                    />
-                    <input
-                      type="number"
-                      min="-50"
-                      max="50"
-                      value={shadowOffsetX}
-                      onChange={(e) => setShadowOffsetX(Number(e.target.value))}
-                      className="w-16 p-1 border rounded text-sm"
-                      title="Offset X"
-                    />
-                    <input
-                      type="number"
-                      min="-50"
-                      max="50"
-                      value={shadowOffsetY}
-                      onChange={(e) => setShadowOffsetY(Number(e.target.value))}
-                      className="w-16 p-1 border rounded text-sm"
-                      title="Offset Y"
-                    />
+                    <input type="color" value={shadowColor} onChange={(e) => setShadowColor(e.target.value)} className="w-8 h-8 border rounded" />
+                    <input type="number" min="0" max="100" value={shadowBlur} onChange={(e) => setShadowBlur(Number(e.target.value))} className="w-20 p-1 border rounded text-sm" title="Blur" />
+                    <input type="number" min="-50" max="50" value={shadowOffsetX} onChange={(e) => setShadowOffsetX(Number(e.target.value))} className="w-16 p-1 border rounded text-sm" title="Offset X" />
+                    <input type="number" min="-50" max="50" value={shadowOffsetY} onChange={(e) => setShadowOffsetY(Number(e.target.value))} className="w-16 p-1 border rounded text-sm" title="Offset Y" />
                   </div>
                 )}
                 <label className="flex items-center justify-between text-sm">
                   <span>Reflection</span>
-                  <input
-                    type="checkbox"
-                    checked={reflectionEnabled}
-                    onChange={(e) => setReflectionEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-blue-600"
-                  />
+                  <input type="checkbox" checked={reflectionEnabled} onChange={(e) => setReflectionEnabled(e.target.checked)} className="w-4 h-4 accent-blue-600" />
                 </label>
                 {reflectionEnabled && (
                   <div>
-                    <label className="text-xs text-gray-600">
-                      Opacity: {Math.round(reflectionOpacity * 100)}%
-                    </label>
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={reflectionOpacity}
-                      onChange={(e) => setReflectionOpacity(Number(e.target.value))}
-                      className="w-full accent-blue-600"
-                    />
+                    <label className="text-xs text-gray-600">Opacity: {Math.round(reflectionOpacity * 100)}%</label>
+                    <input type="range" min="0" max="1" step="0.05" value={reflectionOpacity} onChange={(e) => setReflectionOpacity(Number(e.target.value))} className="w-full accent-blue-600" />
                   </div>
                 )}
                 <label className="flex items-center justify-between text-sm">
                   <span>Background Blur</span>
-                  <input
-                    type="checkbox"
-                    checked={backgroundBlur > 0}
-                    onChange={(e) => setBackgroundBlur(e.target.checked ? 5 : 0)}
-                    className="w-4 h-4 accent-blue-600"
-                  />
+                  <input type="checkbox" checked={backgroundBlur > 0} onChange={(e) => setBackgroundBlur(e.target.checked ? 5 : 0)} className="w-4 h-4 accent-blue-600" />
                 </label>
                 {backgroundBlur > 0 && (
-                  <input
-                    type="range"
-                    min="0"
-                    max="20"
-                    value={backgroundBlur}
-                    onChange={(e) => setBackgroundBlur(Number(e.target.value))}
-                    className="w-full accent-blue-600"
-                  />
+                  <input type="range" min="0" max="20" value={backgroundBlur} onChange={(e) => setBackgroundBlur(Number(e.target.value))} className="w-full accent-blue-600" />
                 )}
                 <label className="flex items-center justify-between text-sm">
                   <span>Feather Edges</span>
-                  <input
-                    type="checkbox"
-                    checked={featherEdges}
-                    onChange={(e) => setFeatherEdges(e.target.checked)}
-                    className="w-4 h-4 accent-blue-600"
-                  />
+                  <input type="checkbox" checked={featherEdges} onChange={(e) => setFeatherEdges(e.target.checked)} className="w-4 h-4 accent-blue-600" />
                 </label>
                 {featherEdges && (
-                  <input
-                    type="range"
-                    min="1"
-                    max="10"
-                    value={featherAmount}
-                    onChange={(e) => setFeatherAmount(Number(e.target.value))}
-                    className="w-full accent-blue-600"
-                  />
+                  <input type="range" min="1" max="10" value={featherAmount} onChange={(e) => setFeatherAmount(Number(e.target.value))} className="w-full accent-blue-600" />
                 )}
               </div>
 
               <div className="border-t border-gray-200 pt-4">
                 <div className="flex justify-between items-center mb-2">
-                  <h3 className="text-sm font-bold flex items-center gap-2">
-                    <Save size={16} /> Presets
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={savePreset}
-                    className="text-xs bg-blue-600 text-white px-2 py-1 rounded font-bold hover:bg-blue-700 cursor-pointer"
-                  >
+                  <h3 className="text-sm font-bold flex items-center gap-2"><Save size={16} /> Presets</h3>
+                  <button type="button" onClick={savePreset} className="text-xs bg-blue-600 text-white px-2 py-1 rounded font-bold hover:bg-blue-700 cursor-pointer">
                     Save Current
                   </button>
                 </div>
                 {savedPresets.length > 0 ? (
                   <div className="space-y-2 max-h-32 overflow-y-auto">
                     {savedPresets.map((preset, idx) => (
-                      <div
-                        key={`${preset.name}-${idx}`}
-                        className="flex justify-between items-center bg-gray-50 p-2 rounded-lg"
-                      >
+                      <div key={`${preset.name}-${idx}`} className="flex justify-between items-center bg-gray-50 p-2 rounded-lg">
                         <span className="text-xs font-bold">{preset.name}</span>
                         <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => loadPreset(preset)}
-                            className="text-xs text-blue-600 hover:underline cursor-pointer"
-                          >
-                            Load
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSavedPresets((prev) =>
-                                prev.filter((_, i) => i !== idx)
-                              )
-                            }
-                            className="text-xs text-red-500 hover:underline cursor-pointer"
-                          >
-                            Del
-                          </button>
+                          <button type="button" onClick={() => loadPreset(preset)} className="text-xs text-blue-600 hover:underline cursor-pointer">Load</button>
+                          <button type="button" onClick={() => setSavedPresets((prev) => prev.filter((_, i) => i !== idx))} className="text-xs text-red-500 hover:underline cursor-pointer">Del</button>
                         </div>
                       </div>
                     ))}
@@ -1428,32 +1154,18 @@ function BgRemover() {
               </div>
 
               <div className="border-t border-gray-200 pt-4 flex gap-2">
-                <button
-                  type="button"
-                  onClick={undo}
-                  disabled={historyIndex <= 0}
-                  className="flex-1 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-200 disabled:opacity-40 cursor-pointer"
-                >
+                <button type="button" onClick={undo} disabled={historyIndex <= 0} className="flex-1 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-200 disabled:opacity-40 cursor-pointer">
                   <Undo size={16} className="inline mr-1" /> Undo
                 </button>
-                <button
-                  type="button"
-                  onClick={redo}
-                  disabled={historyIndex >= history.length - 1}
-                  className="flex-1 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-200 disabled:opacity-40 cursor-pointer"
-                >
+                <button type="button" onClick={redo} disabled={historyIndex >= history.length - 1} className="flex-1 py-2 bg-gray-100 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-200 disabled:opacity-40 cursor-pointer">
                   <Redo size={16} className="inline mr-1" /> Redo
                 </button>
               </div>
 
               <div className="border-t border-gray-200 pt-4">
                 <div className="flex justify-between items-center bg-green-50 px-3 py-2 rounded-lg border border-green-100">
-                  <span className="text-xs font-bold text-green-800">
-                    Original: {originalSizeInfo || '0.00'} KB
-                  </span>
-                  <span className="text-xs font-bold text-green-800">
-                    Final: {finalSizeInfo || '0.00'} KB
-                  </span>
+                  <span className="text-xs font-bold text-green-800">Original: {originalSizeInfo || '0.00'} KB</span>
+                  <span className="text-xs font-bold text-green-800">Final: {finalSizeInfo || '0.00'} KB</span>
                 </div>
               </div>
 
