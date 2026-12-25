@@ -2,6 +2,9 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/router';
+import ChainActions from '../components/ChainActions';
+import { consumeChainFile } from '../lib/toolChain';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
@@ -578,6 +581,14 @@ async function getStandardFont(pdfDoc, cache, family, isBold, isItalic) {
 }
 
 export default function EditPdf() {
+  const router = useRouter();
+useEffect(() => {
+  if (!router.isReady || router.query.chain !== '1') return;
+  consumeChainFile().then((handoff) => {
+    if (handoff?.file) addPdfFiles([handoff.file]);
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [router.isReady, router.query.chain]);
   const [workerReady, setWorkerReady] = useState(false);
 
   const [files, setFiles] = useState([]);
@@ -2654,6 +2665,12 @@ export default function EditPdf() {
                   <RefreshCw size={17} /> Edit Another File
                 </button>
               </div>
+              <ChainActions
+  fileUrl={downloadUrl}
+  fileName={downloadName || 'Edited_Document.pdf'}
+  currentTool="edit-pdf"
+/>
+```[cite: 49]
 
               {downloadUrl && workerReady && (
                 <div className="w-full max-h-[60vh] overflow-auto bg-gray-200 dark:bg-slate-900 border border-gray-300 rounded-xl p-3 sm:p-5 mb-6 flex flex-col items-center gap-4">
