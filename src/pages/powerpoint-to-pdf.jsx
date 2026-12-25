@@ -82,7 +82,71 @@ const translations = {
     selectedCount: "Selected",
     addMore: "Add More Files"
   },
-  hi: { /* ... Hindi translations same as before ... */ }
+  hi: {
+    drag: "PPT फ़ाइलें यहाँ खींचें और छोड़ें",
+    or: "या",
+    browse: "फ़ाइलें ब्राउज़ करें",
+    convert: "PDF में कन्वर्ट करें",
+    processing: "प्रोसेस हो रहा है...",
+    cancel: "रद्द करें",
+    clearAll: "सभी हटाएँ",
+    options: "कन्वर्शन विकल्प",
+    advanced: "उन्नत विकल्प",
+    basic: "मूल विकल्प",
+    pageRange: "स्लाइड रेंज (जैसे 1-5,8)",
+    publishWhat: "क्या प्रकाशित करें",
+    slides: "स्लाइड्स",
+    handouts: "हैंडआउट्स",
+    notes: "नोट्स पेज",
+    outline: "आउटलाइन",
+    slidesPerPage: "प्रति पेज स्लाइड्स",
+    frameSlides: "स्लाइड्स पर फ़्रेम लगाएँ",
+    includeHidden: "छिपी हुई स्लाइड्स शामिल करें",
+    quality: "गुणवत्ता",
+    highQuality: "उच्च (प्रिंट के लिए)",
+    minSize: "न्यूनतम साइज़ (ईमेल के लिए)",
+    dpi: "इमेज DPI",
+    jpegCompression: "JPEG संपीड़न",
+    textCompression: "टेक्स्ट संपीड़न",
+    fontEmbedding: "फ़ॉन्ट एम्बेडिंग",
+    embedAll: "सभी अक्षर एम्बेड करें",
+    embedUsed: "केवल उपयोग किए गए अक्षर एम्बेड करें",
+    pdfa: "PDF/A अनुपालन",
+    pdfa1b: "PDF/A-1b (बेसिक)",
+    pdfa2b: "PDF/A-2b (उन्नत)",
+    pdfa3b: "PDF/A-3b (आर्काइवल)",
+    pdfua: "PDF/UA (एक्सेसिबिलिटी)",
+    digitalSignature: "डिजिटल हस्ताक्षर",
+    encryption: "एन्क्रिप्शन (AES-256)",
+    metadata: "मेटाडेटा सुरक्षित रखें",
+    password: "पासवर्ड सुरक्षा",
+    passwordConfirm: "पासवर्ड की पुष्टि करें",
+    permissions: "अनुमतियाँ",
+    allowPrint: "प्रिंटिंग की अनुमति दें",
+    allowHighPrint: "उच्च-गुणवत्ता प्रिंटिंग की अनुमति दें",
+    allowCopy: "कॉपी करने की अनुमति दें",
+    allowModify: "संशोधन की अनुमति दें",
+    watermark: "वॉटरमार्क टेक्स्ट",
+    watermarkColor: "वॉटरमार्क रंग",
+    watermarkFontSize: "वॉटरमार्क फ़ॉन्ट साइज़",
+    watermarkOpacity: "वॉटरमार्क अपारदर्शिता",
+    watermarkRotation: "रोटेशन",
+    watermarkPosition: "स्थिति",
+    merge: "सभी PDF को एक में मर्ज करें",
+    compress: "टारगेट साइज़ में कंप्रेस करें",
+    compressSize: "टारगेट साइज़",
+    compressUnit: "इकाई",
+    share: "लिंक साझा करें",
+    email: "ईमेल पर भेजें",
+    history: "इतिहास",
+    clearHistory: "इतिहास साफ़ करें",
+    success: "कन्वर्शन सफल!",
+    error: "कुछ गड़बड़ हुई। कृपया पुनः प्रयास करें।",
+    invalidType: "अमान्य फ़ाइल प्रकार। केवल .ppt और .pptx की अनुमति है।",
+    tooLarge: "फ़ाइल बहुत बड़ी है। अधिकतम साइज़ 100 MB है।",
+    selectedCount: "चयनित",
+    addMore: "और फ़ाइलें जोड़ें"
+  }
 };
 
 export default function PowerpointToPdf() {
@@ -125,6 +189,7 @@ export default function PowerpointToPdf() {
   const [toast, setToast] = useState(null);
   const [shareLink, setShareLink] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const fileInputRef = useRef(null);
   const dragCounter = useRef(0);
 
@@ -307,13 +372,27 @@ export default function PowerpointToPdf() {
   };
 
   useEffect(() => {
-    const saved = localStorage.getItem('masterpdf_history_ppt2pdf');
-    if (saved) setHistory(JSON.parse(saved));
+    try {
+      const saved = localStorage.getItem('masterpdf_history_ppt2pdf');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setHistory(parsed);
+      }
+    } catch {
+      // Ignore malformed storage
+    } finally {
+      setHistoryLoaded(true);
+    }
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('masterpdf_history_ppt2pdf', JSON.stringify(history));
-  }, [history]);
+    if (!historyLoaded) return;
+    try {
+      localStorage.setItem('masterpdf_history_ppt2pdf', JSON.stringify(history));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [history, historyLoaded]);
 
   const clearHistory = () => {
     setHistory([]);
