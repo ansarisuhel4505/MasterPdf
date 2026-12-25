@@ -8,7 +8,8 @@ import {
   Download, Trash2, Plus, Sun, Moon, History, MessageCircle, Send,
   Type, List, FileCode, Presentation, File as FileIcon,
   Volume2, Square, AlertTriangle, Loader2, SlidersHorizontal, ChevronDown, ChevronUp,
-  Target, Hash, StickyNote, BarChart3, ThumbsUp, ThumbsDown, Minus
+  Target, Hash, StickyNote, BarChart3, ThumbsUp, ThumbsDown, Minus,
+  BookOpen, Layers, HelpCircle, ChevronLeft, ChevronRight, RotateCw, Award
 } from 'lucide-react';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { Document, Packer, Paragraph, HeadingLevel } from 'docx';
@@ -182,6 +183,15 @@ export default function AiSummarizer() {
   const [isChatLoading, setIsChatLoading] = useState(false);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
   const [summaryMeta, setSummaryMeta] = useState({});
+  // Interactive AI Study Pack states
+  const [studyTab, setStudyTab] = useState('summary'); // 'summary' | 'notes' | 'flashcards' | 'quiz'
+  const [studyNotes, setStudyNotes] = useState('');
+  const [flashcards, setFlashcards] = useState([]);
+  const [cardIndex, setCardIndex] = useState(0);
+  const [cardFlipped, setCardFlipped] = useState(false);
+  const [quizItems, setQuizItems] = useState([]);
+  const [quizAnswers, setQuizAnswers] = useState({});
+  const [isStudyLoading, setIsStudyLoading] = useState(false);
   const [options, setOptions] = useState({
     length: 'medium',
     type: 'bullet',
@@ -265,6 +275,16 @@ export default function AiSummarizer() {
       setSummary('');
       setChatResponse('');
       setSummaryMeta({});
+    setStudyTab('summary');
+    setStudyNotes('');
+    setFlashcards([]);
+    setQuizItems([]);
+    setQuizAnswers({});
+      setStudyTab('summary');
+      setStudyNotes('');
+      setFlashcards([]);
+      setQuizItems([]);
+      setQuizAnswers({});
     }
   };
 
@@ -394,6 +414,66 @@ export default function AiSummarizer() {
       setChatResponse('Error connecting to AI.');
     } finally {
       setIsChatLoading(false);
+    }
+  };
+
+  const generateStudyPack = async (mode) => {
+    setStudyTab(mode);
+    if (mode === 'summary') return;
+    if (mode === 'notes' && studyNotes) return;
+    if (mode === 'flashcards' && flashcards.length > 0) return;
+    if (mode === 'quiz' && quizItems.length > 0) return;
+    if (files.length === 0 || isStudyLoading) return;
+
+    setIsStudyLoading(true);
+    try {
+      let urls = fileUrls;
+      if (urls.length === 0) {
+        const uploaded = [];
+        for (const f of files) {
+          const blob = await upload(f.name, f, {
+            access: 'public',
+            handleUploadUrl: '/api/upload',
+          });
+          uploaded.push(blob.url);
+        }
+        urls = uploaded;
+        setFileUrls(urls);
+      }
+
+      const response = await fetch('/api/master-convert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'ai-study-pack',
+          fileUrls: urls,
+          options: {
+            studyMode: mode,
+            language: options.language,
+            pageRange: options.pageRange,
+          },
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error || 'Study pack generation failed.');
+
+      if (mode === 'notes' && data.textResult) {
+        setStudyNotes(data.textResult);
+        showToast('Exam notes ready!');
+      } else if (mode === 'flashcards' && Array.isArray(data.flashcards)) {
+        setFlashcards(data.flashcards);
+        setCardIndex(0);
+        setCardFlipped(false);
+        showToast(`Generated ${data.flashcards.length} flashcards!`);
+      } else if (mode === 'quiz' && Array.isArray(data.quiz)) {
+        setQuizItems(data.quiz);
+        setQuizAnswers({});
+        showToast(`Generated ${data.quiz.length} MCQ questions!`);
+      }
+    } catch (err) {
+      showToast(err?.message || 'Could not generate study pack.', 'error');
+    } finally {
+      setIsStudyLoading(false);
     }
   };
 
@@ -920,7 +1000,191 @@ export default function AiSummarizer() {
                 </div>
               )}
 
-              {summary && (
+              {/* Interactive AI Study Pack Switcher */}
+              {files.length > 0 && (
+                <div className="mt-4 flex flex-wrap gap-2 border-t pt-4">
+                  {[
+                    { id: 'summary', label: 'Summary', icon: Sparkles },
+                    { id: 'notes', label: 'Exam Notes', icon: BookOpen },
+                    { id: 'flashcards', label: 'Flashcards', icon: Layers },
+                    { id: 'quiz', label: 'MCQ Quiz', icon: HelpCircle },
+                  ].map((tab) => {
+                    const Icon = tab.icon;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        disabled={isProcessing || isStudyLoading}
+                        onClick={() => generateStudyPack(tab.id)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                          studyTab === tab.id
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                            : 'bg-gray-50 dark:bg-gray-700 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-600 hover:border-indigo-400'
+                        }`}
+                      >
+                        <Icon size={14} /> {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {isStudyLoading && (
+                <div className="mt-6 p-10 bg-gray-50 dark:bg-gray-900 border rounded-xl flex flex-col items-center justify-center gap-2 text-sm text-indigo-600 font-bold">
+                  <Loader2 size={28} className="animate-spin" />
+                  <span>Generating {studyTab === 'notes' ? 'Exam Notes' : studyTab === 'flashcards' ? 'Flashcards' : 'MCQ Quiz'}...</span>
+                </div>
+              )}
+
+              {!isStudyLoading && studyTab === 'notes' && studyNotes && (
+                <div className="mt-6">
+                  <div className="flex justify-between items-center mb-3">
+                    <h3 className="text-xl font-bold flex items-center gap-2">
+                      <BookOpen size={20} className="text-indigo-600" /> Exam Revision Notes
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadBlob(
+                          new Blob([studyNotes], { type: 'text/markdown;charset=utf-8' }),
+                          'exam-notes.md'
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 text-xs font-bold bg-indigo-600 text-white px-3 py-1.5 rounded-lg cursor-pointer"
+                    >
+                      <Download size={14} /> Save .md
+                    </button>
+                  </div>
+                  <div className="bg-gray-50 dark:bg-gray-900 border rounded-xl p-6 overflow-y-auto max-h-[420px] whitespace-pre-wrap text-sm leading-relaxed">
+                    {studyNotes}
+                  </div>
+                </div>
+              )}
+
+              {!isStudyLoading && studyTab === 'flashcards' && flashcards.length > 0 && (
+                <div className="mt-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xl font-bold flex items-center gap-2">
+                      <Layers size={20} className="text-indigo-600" /> Flashcards ({cardIndex + 1}/{flashcards.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setCardFlipped((prev) => !prev)}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:underline cursor-pointer"
+                    >
+                      <RotateCw size={14} /> Flip Card
+                    </button>
+                  </div>
+
+                  <div
+                    onClick={() => setCardFlipped((prev) => !prev)}
+                    className={`min-h-[200px] p-8 rounded-2xl border-2 cursor-pointer flex flex-col items-center justify-center text-center transition shadow-sm select-none ${
+                      cardFlipped
+                        ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-500'
+                        : 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 hover:border-indigo-400'
+                    }`}
+                  >
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-indigo-600 mb-3">
+                      {cardFlipped ? 'Answer' : 'Question (Click to reveal)'}
+                    </span>
+                    <p className="text-base sm:text-lg font-semibold leading-relaxed">
+                      {cardFlipped ? flashcards[cardIndex]?.back : flashcards[cardIndex]?.front}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      disabled={cardIndex === 0}
+                      onClick={() => {
+                        setCardIndex((i) => Math.max(0, i - 1));
+                        setCardFlipped(false);
+                      }}
+                      className="inline-flex items-center gap-1 px-4 py-2 rounded-lg border text-xs font-bold disabled:opacity-40 cursor-pointer"
+                    >
+                      <ChevronLeft size={16} /> Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cardIndex >= flashcards.length - 1}
+                      onClick={() => {
+                        setCardIndex((i) => Math.min(flashcards.length - 1, i + 1));
+                        setCardFlipped(false);
+                      }}
+                      className="inline-flex items-center gap-1 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+                    >
+                      Next <ChevronRight size={16} />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!isStudyLoading && studyTab === 'quiz' && quizItems.length > 0 && (
+                <div className="mt-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xl font-bold flex items-center gap-2">
+                      <HelpCircle size={20} className="text-indigo-600" /> Practice MCQ Quiz
+                    </h3>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold bg-green-100 text-green-800 px-3 py-1 rounded-full">
+                      <Award size={14} /> Score:{' '}
+                      {quizItems.reduce(
+                        (acc, q, idx) => acc + (quizAnswers[idx] === q.answerIndex ? 1 : 0),
+                        0
+                      )}{' '}
+                      / {quizItems.length}
+                    </span>
+                  </div>
+
+                  <div className="space-y-4 max-h-[460px] overflow-y-auto pr-1">
+                    {quizItems.map((q, qIdx) => {
+                      const picked = quizAnswers[qIdx];
+                      const answered = picked !== undefined;
+                      return (
+                        <div
+                          key={qIdx}
+                          className="p-4 rounded-xl border bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700 space-y-2.5"
+                        >
+                          <p className="font-bold text-sm">
+                            Q{qIdx + 1}. {q.question}
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {q.options.map((opt, oIdx) => {
+                              const isCorrect = oIdx === q.answerIndex;
+                              const isPicked = picked === oIdx;
+                              let cls =
+                                'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:border-indigo-400';
+                              if (answered) {
+                                if (isCorrect) cls = 'bg-green-100 text-green-900 border-green-500 font-bold';
+                                else if (isPicked) cls = 'bg-red-100 text-red-900 border-red-500';
+                              }
+                              return (
+                                <button
+                                  key={oIdx}
+                                  type="button"
+                                  disabled={answered}
+                                  onClick={() =>
+                                    setQuizAnswers((prev) => ({ ...prev, [qIdx]: oIdx }))
+                                  }
+                                  className={`p-2.5 rounded-lg border text-left text-xs transition cursor-pointer ${cls}`}
+                                >
+                                  {opt}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {answered && q.explanation && (
+                            <p className="text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 p-2.5 rounded-lg">
+                              <strong>Explanation:</strong> {q.explanation}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {studyTab === 'summary' && summary && (
                 <div className="mt-6">
                   <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
                     <h3 className="text-xl font-bold">{t.summaryOutput}</h3>
