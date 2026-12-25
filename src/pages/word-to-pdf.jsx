@@ -1,25 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
+import dynamic from 'next/dynamic';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import {
   UploadCloud, FileText, X, ArrowRight, Settings, Trash2, Download,
-  Cloud, Mail, Share2, History, Sun, Moon, Lock, Combine, Split, 
+  Cloud, Mail, Share2, History, Sun, Moon, Lock, Combine, Split,
   ChevronDown, ChevronUp, Plus, Palette, Type, SlidersHorizontal, Eye,
   ChevronLeft, ChevronRight, PenTool, Image as ImageIcon, Square, Circle, Highlighter, ZoomIn, ZoomOut, Save
 } from 'lucide-react';
 import { upload } from '@vercel/blob/client';
-
-// PDF Editor Imports
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
-import { Document, Page, pdfjs } from 'react-pdf';
 import { Rnd } from 'react-rnd';
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
 
-if (typeof window !== 'undefined') {
-  pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
-}
+const Document = dynamic(
+  () => import('react-pdf').then((mod) => mod.Document),
+  { ssr: false }
+);
+const Page = dynamic(
+  () => import('react-pdf').then((mod) => mod.Page),
+  { ssr: false }
+);
 
 const TOOL_TITLE = "Word to PDF Converter";
 const TOOL_DESC = "Make DOC and DOCX files easy to read by converting them to PDF and Edit them instantly.";
@@ -101,6 +102,9 @@ export default function WordToPdf() {
   const canvasRef = useRef(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [showDrawModal, setShowDrawModal] = useState(false);
+  const [workerReady, setWorkerReady] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const convertedPdfUrlRef = useRef(null);
 
   const t = translations[lang];
 
@@ -140,9 +144,17 @@ export default function WordToPdf() {
   const handleDragLeave = (e) => { e.preventDefault(); dragCounter.current--; };
   const removeFile = (index) => setFiles(prev => prev.filter((_, i) => i !== index));
   
-  const clearAll = () => { 
-    setFiles([]); setShareLink(''); setPreviewMode(false); 
-    setConvertedPdfUrl(null); setOriginalPdfBuffer(null); setElements([]); 
+  const clearAll = () => {
+    if (convertedPdfUrlRef.current) {
+      URL.revokeObjectURL(convertedPdfUrlRef.current);
+      convertedPdfUrlRef.current = null;
+    }
+    setFiles([]);
+    setShareLink('');
+    setPreviewMode(false);
+    setConvertedPdfUrl(null);
+    setOriginalPdfBuffer(null);
+    setElements([]);
   };
 
   const moveFile = (fromIndex, toIndex) => {
@@ -324,10 +336,14 @@ export default function WordToPdf() {
       pdfDoc.setCreator('MasterPdf Engine');
       const finalPdfBytes = await pdfDoc.save();
       const blob = new Blob([finalPdfBytes], { type: 'application/pdf' });
+      const outUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
+      link.href = outUrl;
       link.download = `MasterPdf_Edited.pdf`;
-      document.body.appendChild(link); link.click(); document.body.removeChild(link);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(outUrl), 1500);
       showToast("Exported Successfully!", "success");
     } catch (error) {
       console.error(error);
@@ -337,9 +353,55 @@ export default function WordToPdf() {
     }
   };
 
-  // --- HISTORY & MISC ---
-  useEffect(() => { const saved = localStorage.getItem('masterpdf_history'); if (saved) setHistory(JSON.parse(saved)); }, []);
-  useEffect(() => { localStorage.setItem('masterpdf_history', JSON.stringify(history)); }, [history]);
+  // --- WORKER, CLEANUP & HISTORY ---
+  useEffect(() => {
+    let active = true;
+    import('react-pdf')
+      .then(({ pdfjs }) => {
+        if (!active || !pdfjs?.GlobalWorkerOptions) return;
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+        setWorkerReady(true);
+      })
+      .catch(() => {
+        if (active) setWorkerReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    convertedPdfUrlRef.current = convertedPdfUrl;
+  }, [convertedPdfUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (convertedPdfUrlRef.current) URL.revokeObjectURL(convertedPdfUrlRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('masterpdf_history');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setHistory(parsed);
+      }
+    } catch {
+      // Ignore malformed storage
+    } finally {
+      setHistoryLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!historyLoaded) return;
+    try {
+      localStorage.setItem('masterpdf_history', JSON.stringify(history));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [history, historyLoaded]);
   const clearHistory = () => { setHistory([]); localStorage.removeItem('masterpdf_history'); };
   const downloadFromHistory = (url) => { window.open(url, '_blank'); };
   const handleCloud = (p) => showToast(`${p} integration coming soon!`, 'info');
@@ -349,7 +411,20 @@ export default function WordToPdf() {
   return (
     <div className={`min-h-screen flex flex-col font-sans ${darkMode ? 'dark bg-gray-900 text-white' : 'bg-[#F5F5F7] text-gray-900'}`}>
       <Head>
-        <title>Convert Word to PDF | MasterPdf</title>
+        <title>Convert Word to PDF Online Free (DOC & DOCX) | MasterPdf</title>
+        <meta
+          name="description"
+          content="Convert DOC and DOCX Word files to high-quality PDF online for free with page layout, watermark, password protection, and built-in PDF editor on MasterPdf."
+        />
+        <meta
+          name="keywords"
+          content="word to pdf, doc to pdf, docx to pdf, convert word to pdf free, masterpdf"
+        />
+        <meta property="og:title" content="Convert Word to PDF Online Free | MasterPdf" />
+        <meta
+          property="og:description"
+          content="Turn Word (DOC/DOCX) files into clean PDFs and edit them instantly in your browser."
+        />
       </Head>
       <Navbar />
 
@@ -675,7 +750,7 @@ export default function WordToPdf() {
               
               {/* Left Mini Pages */}
               <div className="w-40 lg:w-48 bg-gray-100 border-r border-gray-300 p-4 flex flex-col items-center gap-4 overflow-y-auto shrink-0 z-10 custom-scrollbar shadow-[2px_0_5px_rgba(0,0,0,0.05)] hidden lg:flex">
-                 <Document file={convertedPdfUrl} onLoadSuccess={onDocumentLoadSuccess} loading={<div className="font-bold text-gray-500 text-sm">Loading...</div>}>
+                 {workerReady && convertedPdfUrl && (<Document file={convertedPdfUrl} onLoadSuccess={onDocumentLoadSuccess} loading={<div className="font-bold text-gray-500 text-sm">Loading...</div>}>
                    {Array.from({ length: numPages || 0 }, (_, i) => (
                      <div key={i} onClick={() => setCurrentPage(i + 1)} className="flex flex-col items-center mb-4 cursor-pointer group">
                        <div className={`border-2 p-1 bg-white shadow-sm transition-all ${currentPage === i + 1 ? 'border-[#E5322D] scale-105 shadow-md' : 'border-transparent group-hover:border-gray-300'}`}>
@@ -684,7 +759,7 @@ export default function WordToPdf() {
                        <span className={`text-xs font-bold mt-2 ${currentPage === i + 1 ? 'text-[#E5322D]' : 'text-gray-500'}`}>{i + 1}</span>
                      </div>
                    ))}
-                 </Document>
+                 </Document>)}
               </div>
 
               {/* Center Bada Page */}
@@ -697,7 +772,7 @@ export default function WordToPdf() {
 
                  <div className="flex-grow overflow-y-auto p-4 lg:p-8 flex flex-col items-center custom-scrollbar pb-24">
                    <div className="relative shadow-2xl bg-white select-none">
-                     <Document file={convertedPdfUrl} loading={<div className="p-10 font-bold text-gray-500">Rendering Document...</div>}>
+                     {workerReady && convertedPdfUrl && (<Document file={convertedPdfUrl} loading={<div className="p-10 font-bold text-gray-500">Rendering Document...</div>}>
                        <Page 
                          pageNumber={currentPage} 
                          scale={zoom} 
@@ -710,7 +785,7 @@ export default function WordToPdf() {
                             });
                          }} 
                        />
-                     </Document>
+                     </Document>)}
 
                      {/* RND Elements Mapping for Edits */}
                      {elements.filter(el => el.page === currentPage).map((el) => (
@@ -761,6 +836,8 @@ export default function WordToPdf() {
           </div>
         </main>
       )}
+
+      {!previewMode && <Footer />}
 
       {/* DRAW MODAL */}
       {showDrawModal && (
