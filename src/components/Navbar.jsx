@@ -67,6 +67,7 @@ const MEGA_MENU_COLUMNS = [
         { href: '/split-pdf', label: 'Split / Extract PDF', icon: Scissors, color: 'text-orange-500' },
         { href: '/organize-pdf', label: 'Organize / Remove Pages', icon: Layers, color: 'text-orange-700' },
         { href: '/scan-to-pdf', label: 'Scan to PDF', icon: Scan, color: 'text-orange-500' },
+        { href: '/exam-form-kit', label: 'Exam & Form Kit', icon: FileDigit, color: 'text-red-600' },
       ],
     },
     {
@@ -76,6 +77,7 @@ const MEGA_MENU_COLUMNS = [
         { href: '/translate-pdf', label: 'Translate PDF', icon: Languages, color: 'text-blue-500' },
         { href: '/pdf-to-markdown', label: 'PDF to Markdown', icon: FileCode2, color: 'text-gray-700' },
         { href: '/background-remover', label: 'Background Remover', icon: Eraser, color: 'text-pink-600' },
+        
       ],
     },
   ],
