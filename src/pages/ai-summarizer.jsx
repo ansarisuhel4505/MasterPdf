@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
+import { useRouter } from 'next/router';
+import { consumeChainFile } from '../lib/toolChain';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { upload } from '@vercel/blob/client';
@@ -166,6 +168,15 @@ function wrapTextForPdf(text, maxWidth, font, fontSize) {
 }
 
 export default function AiSummarizer() {
+  const router = useRouter();
+useEffect(() => {
+  if (!router.isReady || router.query.chain !== '1') return;
+  consumeChainFile().then((handoff) => {
+    if (handoff?.file) addFiles([handoff.file]);
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [router.isReady, router.query.chain]);
+```[cite: 83]
   const [files, setFiles] = useState([]);
   const [fileUrls, setFileUrls] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
