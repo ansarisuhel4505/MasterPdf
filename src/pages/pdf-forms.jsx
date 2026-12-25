@@ -1,27 +1,79 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Head from 'next/head';
+import dynamic from 'next/dynamic';
+import { useRouter } from 'next/router';
+import { consumeChainFile } from '../lib/toolChain';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import JSZip from 'jszip';
-import { 
-  UploadCloud, X, CheckSquare, ArrowRight, Settings, 
-  Lock, RefreshCw, Layers, FileOutput, Trash2, Upload, Sparkles, Edit3 
+import {
+  UploadCloud, X, CheckSquare, ArrowRight, Settings,
+  Lock, RefreshCw, Layers, FileOutput, Trash2, Upload, Sparkles, Edit3
 } from 'lucide-react';
 
-// 🔥 100% FIXED IMPORTS: Pure Static Imports for flawless Preview 🔥
-import { Document, Page, pdfjs } from 'react-pdf';
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
+const Document = dynamic(
+  () => import('react-pdf').then((mod) => mod.Document),
+  { ssr: false }
+);
+const Page = dynamic(
+  () => import('react-pdf').then((mod) => mod.Page),
+  { ssr: false }
+);
 
-// Strict Worker Path
-pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+function parseCsvLine(line) {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
 
 export default function PdfForms() {
+  const router = useRouter();
   const [isClient, setIsClient] = useState(false);
-  
+  const [workerReady, setWorkerReady] = useState(false);
+  const [toast, setToast] = useState(null);
+  const fileUrlRef = useRef(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = (msg, type = 'error') => {
+    setToast({ msg, type });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
+  };
+
   useEffect(() => {
     setIsClient(true);
+    let active = true;
+    import('react-pdf')
+      .then(({ pdfjs }) => {
+        if (!active || !pdfjs?.GlobalWorkerOptions) return;
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+        setWorkerReady(true);
+      })
+      .catch(() => {
+        if (active) setWorkerReady(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const [file, setFile] = useState(null);
@@ -54,12 +106,37 @@ export default function PdfForms() {
 
   const [csvData, setCsvData] = useState([]);
 
-  const handleFileChange = async (e) => {
-    const selectedFile = e.target.files[0];
-    if (!selectedFile || selectedFile.type !== 'application/pdf') {
-      alert("Please upload a valid PDF file.");
+  useEffect(() => {
+    fileUrlRef.current = fileUrl;
+  }, [fileUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (fileUrlRef.current) URL.revokeObjectURL(fileUrlRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!router.isReady || router.query.chain !== '1') return;
+    consumeChainFile().then((handoff) => {
+      if (handoff?.file) {
+        loadPdfFile(handoff.file);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router.isReady, router.query.chain]);
+
+  const loadPdfFile = async (selectedFile) => {
+    if (!selectedFile) return;
+    const isPdf =
+      selectedFile.type === 'application/pdf' ||
+      selectedFile.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      showToast('Please upload a valid PDF file.', 'error');
       return;
     }
+    if (fileUrlRef.current) URL.revokeObjectURL(fileUrlRef.current);
     setFile(selectedFile);
     setFileUrl(URL.createObjectURL(selectedFile));
     setIsLoading(true);
@@ -74,32 +151,47 @@ export default function PdfForms() {
 
       const form = pdfDoc.getForm();
       const fields = form.getFields();
-      const extractedFields = fields.map(f => {
+      const extractedFields = fields.map((f) => {
         let type = 'unknown';
-        if (f.constructor.name === 'PDFTextField') type = 'text';
-        else if (f.constructor.name === 'PDFCheckBox') type = 'checkbox';
-        else if (f.constructor.name === 'PDFDropdown') type = 'dropdown';
-        else if (f.constructor.name === 'PDFRadioGroup') type = 'radio';
-        return { name: f.getName(), type };
+        let options = [];
+        const ctor = f.constructor?.name || '';
+        if (ctor === 'PDFTextField' || typeof f.setText === 'function') type = 'text';
+        else if (ctor === 'PDFCheckBox' || typeof f.check === 'function') type = 'checkbox';
+        else if (ctor === 'PDFDropdown' || typeof f.getOptions === 'function') {
+          type = ctor === 'PDFRadioGroup' ? 'radio' : 'dropdown';
+          try {
+            options = typeof f.getOptions === 'function' ? f.getOptions() : [];
+          } catch {
+            options = [];
+          }
+        }
+        return { name: f.getName(), type, options };
       });
-      const validFields = extractedFields.filter(f => f.type !== 'unknown');
+      const validFields = extractedFields.filter((f) => f.type !== 'unknown');
       setFormFields(validFields);
 
       const initialData = {};
-      validFields.forEach(f => {
+      validFields.forEach((f) => {
         initialData[f.name] = f.type === 'checkbox' ? false : '';
       });
       setFormData(initialData);
     } catch (error) {
-      console.error("Error reading PDF:", error);
-      alert("Could not detect interactive form fields.");
+      console.error('Error reading PDF:', error);
+      showToast('Could not read interactive form fields. File may be encrypted or damaged.', 'error');
       setFile(null);
+      setFileUrl(null);
     } finally {
       setIsLoading(false);
     }
   };
 
+  const handleFileChange = (e) => {
+    loadPdfFile(e.target.files?.[0]);
+    e.target.value = '';
+  };
+
   const removeFile = () => {
+    if (fileUrlRef.current) URL.revokeObjectURL(fileUrlRef.current);
     setFile(null);
     setFileUrl(null);
     setFormFields([]);
@@ -162,17 +254,23 @@ export default function PdfForms() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
-      const text = ev.target.result;
-      const lines = text.split('\n').filter(l => l.trim());
-      if (lines.length < 2) return alert("CSV must have a header row and at least 1 data row.");
-      const headers = lines[0].split(',').map(h => h.trim());
-      const rows = lines.slice(1).map(line => {
-        const values = line.split(',').map(v => v.trim());
+      const text = String(ev.target?.result || '');
+      const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      if (lines.length < 2) {
+        showToast('CSV must have a header row and at least 1 data row.', 'error');
+        return;
+      }
+      const headers = parseCsvLine(lines[0]);
+      const rows = lines.slice(1).map((line) => {
+        const values = parseCsvLine(line);
         const obj = {};
-        headers.forEach((h, i) => { obj[h] = values[i] || ''; });
+        headers.forEach((h, i) => {
+          obj[h] = values[i] || '';
+        });
         return obj;
       });
       setCsvData(rows);
+      showToast(`Loaded ${rows.length} row(s) from CSV.`, 'success');
     };
     reader.readAsText(file);
   };
@@ -190,7 +288,7 @@ export default function PdfForms() {
   };
 
   const processPdf = async (mode = 'single') => {
-    if (!file) return alert("Please upload a base PDF form.");
+    if (!file) { showToast("Please upload a base PDF form.", "error"); return; }
     setIsProcessing(true);
     
     try {
@@ -230,7 +328,7 @@ export default function PdfForms() {
           if (f.type !== 'checkbox' && !formData[f.name]?.trim()) missing.push(f.name);
         });
         if (missing.length > 0) {
-          alert(`Please fill required fields: ${missing.join(', ')}`);
+          showToast(`Please fill required fields: ${missing.join(", ")}`, "error");
           setIsProcessing(false);
           return;
         }
@@ -311,7 +409,7 @@ export default function PdfForms() {
 
     } catch (error) {
       console.error("Error processing PDF:", error);
-      alert("Something went wrong processing the file. Check if the PDF is corrupt.");
+      showToast("Something went wrong processing the file. Check if the PDF is corrupt.", "error");
     }
     
     setIsProcessing(false);
@@ -378,7 +476,7 @@ export default function PdfForms() {
                         <button onClick={() => window.location.reload()} className="flex items-center gap-2 bg-[#E5322D] text-white py-2 px-6 rounded-lg hover:bg-red-700 transition font-bold"><RefreshCw size={18} /> Reload</button>
                       </div>
                     </div>
-                  ) : isClient && fileUrl ? (
+                  ) : isClient && workerReady && fileUrl ? (
                     <Document file={fileUrl} loading={<div className="text-center py-10 text-gray-500">Loading preview...</div>} onLoadError={(err) => { console.error(err); setRenderError(true); }}>
                       <div className="flex flex-col gap-6 items-center pb-4">
                         {Array.from(new Array(totalPages), (el, index) => (
@@ -413,7 +511,28 @@ export default function PdfForms() {
                             <label className="block text-sm font-bold text-gray-800 mb-1 truncate">{field.name}</label>
                             {field.type === 'text' && <input type="text" value={formData[field.name] || ''} onChange={(e) => handleInputChange(field.name, e.target.value, 'text')} className="w-full bg-white border border-gray-300 text-gray-800 rounded-md p-2 text-sm focus:ring-2 focus:ring-[#E5322D] outline-none" placeholder="Type here..." />}
                             {field.type === 'checkbox' && <label className="flex items-center gap-2 cursor-pointer font-medium text-gray-800 text-sm"><input type="checkbox" checked={formData[field.name] || false} onChange={() => handleInputChange(field.name, null, 'checkbox')} className="w-5 h-5 text-[#E5322D] rounded border-gray-300 accent-[#E5322D]" /><span>Check/Uncheck</span></label>}
-                            {field.type === 'dropdown' && <input type="text" value={formData[field.name] || ''} onChange={(e) => handleInputChange(field.name, e.target.value, 'text')} className="w-full bg-white border border-gray-300 text-gray-800 rounded-md p-2 text-sm focus:ring-2 focus:ring-[#E5322D] outline-none" placeholder="Enter dropdown value" />}
+                            {(field.type === 'dropdown' || field.type === 'radio') && (
+                              field.options && field.options.length > 0 ? (
+                                <select
+                                  value={formData[field.name] || ''}
+                                  onChange={(e) => handleInputChange(field.name, e.target.value, 'dropdown')}
+                                  className="w-full bg-white border border-gray-300 text-gray-800 rounded-md p-2 text-sm focus:ring-2 focus:ring-[#E5322D] outline-none"
+                                >
+                                  <option value="">Select an option...</option>
+                                  {field.options.map((opt) => (
+                                    <option key={opt} value={opt}>{opt}</option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  type="text"
+                                  value={formData[field.name] || ''}
+                                  onChange={(e) => handleInputChange(field.name, e.target.value, 'text')}
+                                  className="w-full bg-white border border-gray-300 text-gray-800 rounded-md p-2 text-sm focus:ring-2 focus:ring-[#E5322D] outline-none"
+                                  placeholder="Enter option value"
+                                />
+                              )
+                            )}
                           </div>
                         ))
                       )}
@@ -542,6 +661,15 @@ export default function PdfForms() {
         </div>
       </main>
       <Footer />
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg text-white text-sm font-semibold ${
+            toast.type === 'error' ? 'bg-red-600' : 'bg-green-600'
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
     </div>
   );
 }
