@@ -3,19 +3,22 @@ import Head from 'next/head';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { upload } from '@vercel/blob/client';
-import { Document, Page, pdfjs } from 'react-pdf';
+import dynamic from 'next/dynamic';
 import {
   UploadCloud, FileText, X, ArrowRight, Settings, Trash2,
   Plus, ChevronDown, ChevronUp, History, Sun, Moon, Lock, Palette,
   Cloud, Mail, Share2, Download, SlidersHorizontal, Image as ImageIcon,
   CheckSquare, Square, Layers, Type, RotateCw, FlipHorizontal2
 } from 'lucide-react';
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
 
-if (typeof window !== 'undefined') {
-  pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
-}
+const Document = dynamic(
+  () => import('react-pdf').then((mod) => mod.Document),
+  { ssr: false }
+);
+const Page = dynamic(
+  () => import('react-pdf').then((mod) => mod.Page),
+  { ssr: false }
+);
 
 const TOOL_TITLE = "PDF to JPG/PNG Converter";
 const TOOL_DESC = "Convert PDF pages to high-quality JPG, PNG or JPEG images with advanced options.";
@@ -62,7 +65,8 @@ const translations = {
     tooLarge: "File too large. Max size is 100 MB.",
     selectedCount: "Selected",
     addMore: "Add More Files",
-    allSelected: "All Selected"
+    allSelected: "All Selected",
+    darkMode: "Dark Mode"
   },
   hi: {
     drag: "PDF फ़ाइलें यहाँ खींचें और छोड़ें",
@@ -101,7 +105,8 @@ const translations = {
     tooLarge: "फ़ाइल बहुत बड़ी है। अधिकतम 100 MB है।",
     selectedCount: "चयनित",
     addMore: "और फ़ाइलें जोड़ें",
-    allSelected: "सभी चयनित"
+    allSelected: "सभी चयनित",
+    darkMode: "डार्क मोड"
   }
 };
 
@@ -133,6 +138,8 @@ export default function PdfToJpg() {
   const [toast, setToast] = useState(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [shareLink, setShareLink] = useState('');
+  const [workerReady, setWorkerReady] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const fileInputRef = useRef(null);
   const dragCounter = useRef(0);
 
@@ -303,9 +310,10 @@ export default function PdfToJpg() {
           const link = document.createElement('a');
           link.href = url;
           link.setAttribute('download', `MasterPdf_Images.zip`);
+          document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
-          window.URL.revokeObjectURL(url);
+          setTimeout(() => window.URL.revokeObjectURL(url), 1500);
         } else {
           for (let i = 0; i < data.downloadUrls.length; i++) {
             const resp = await fetch(data.downloadUrls[i]);
@@ -314,9 +322,10 @@ export default function PdfToJpg() {
             const link = document.createElement('a');
             link.href = url;
             link.setAttribute('download', `MasterPdf_Page_${i + 1}.${options.outputFormat}`);
+            document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            window.URL.revokeObjectURL(url);
+            setTimeout(() => window.URL.revokeObjectURL(url), 1500);
           }
         }
         setShareLink(data.downloadUrls[0]);
@@ -350,15 +359,46 @@ export default function PdfToJpg() {
     showToast('Conversion cancelled', 'info');
   };
 
-  // History
+  // Configure PDF.js worker strictly on client
   useEffect(() => {
-    const saved = localStorage.getItem('masterpdf_history_image');
-    if (saved) setHistory(JSON.parse(saved));
+    let active = true;
+    import('react-pdf')
+      .then(({ pdfjs }) => {
+        if (!active || !pdfjs?.GlobalWorkerOptions) return;
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+        setWorkerReady(true);
+      })
+      .catch(() => {
+        if (active) setWorkerReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // History (safe JSON.parse + prevents mount overwrite)
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('masterpdf_history_image');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setHistory(parsed);
+      }
+    } catch {
+      // Ignore malformed storage
+    } finally {
+      setHistoryLoaded(true);
+    }
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('masterpdf_history_image', JSON.stringify(history));
-  }, [history]);
+    if (!historyLoaded) return;
+    try {
+      localStorage.setItem('masterpdf_history_image', JSON.stringify(history));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [history, historyLoaded]);
 
   const clearHistory = () => {
     setHistory([]);
@@ -424,7 +464,7 @@ export default function PdfToJpg() {
 
     return (
       <div className="w-full">
-        <Document file={fileUrl} onLoadSuccess={onDocumentLoadSuccess} className="w-full">
+        {workerReady && fileUrl && (<Document file={fileUrl} onLoadSuccess={onDocumentLoadSuccess} className="w-full">
           {numPages && Array.from(new Array(numPages), (el, index) => {
             const pageNum = index + 1;
             const selected = isSelected(pageNum);
@@ -450,7 +490,7 @@ export default function PdfToJpg() {
               </div>
             );
           })}
-        </Document>
+        </Document>)}
         {options.pageSelection !== 'all' && numPages && (
           <button onClick={handleToggleAll} className="text-sm text-blue-500 underline mt-2 font-bold">
             {selectedPages.length === numPages ? 'Deselect All' : 'Select All'}
