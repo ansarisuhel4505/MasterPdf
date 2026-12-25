@@ -1,0 +1,52 @@
+{
+  "name": "MasterPdf \u2014 Free PDF, OCR & AI Tools",
+  "short_name": "MasterPdf",
+  "description": "32 free online PDF, Office conversion, OCR, background remover, and AI document tools.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F5F5F7",
+  "theme_color": "#E5322D",
+  "categories": [
+    "productivity",
+    "utilities",
+    "education"
+  ],
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Merge PDF",
+      "short_name": "Merge",
+      "url": "/merge-pdf"
+    },
+    {
+      "name": "Compress PDF",
+      "short_name": "Compress",
+      "url": "/compress-pdf"
+    },
+    {
+      "name": "Edit PDF",
+      "short_name": "Edit",
+      "url": "/edit-pdf"
+    },
+    {
+      "name": "Background Remover",
+      "short_name": "BG Remover",
+      "url": "/background-remover"
+    }
+  ]
+}
