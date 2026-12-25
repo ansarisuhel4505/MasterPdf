@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/router';
+import { consumeChainFile } from '../lib/toolChain';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { PDFDocument, degrees } from 'pdf-lib';
@@ -19,6 +21,17 @@ const Page = dynamic(
 );
 
 export default function OrganizePdf() {
+  const router = useRouter();
+useEffect(() => {
+  if (!router.isReady || router.query.chain !== '1') return;
+  consumeChainFile().then((handoff) => {
+    if (handoff?.file) {
+      handleFileChange({ target: { files: [handoff.file] } });
+    }
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [router.isReady, router.query.chain]);
+```[cite: 71]
   const [file, setFile] = useState(null);
   const [pdfUrl, setPdfUrl] = useState(null); 
   const [pages, setPages] = useState([]); 
