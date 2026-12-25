@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Readable } from 'stream';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
-import { put } from '@vercel/blob';
+import { put, del } from '@vercel/blob';
 
 const createConvertApi = require('convertapi');
 
@@ -24,13 +24,100 @@ function getConvertApiClient() {
   return createConvertApi(process.env.CONVERT_API_SECRET);
 }
 
+// Lightweight per-instance IP rate limiter
+const RATE_WINDOW_MS = 60 * 1000;
+const RATE_MAX_GENERAL = 30;
+const RATE_MAX_AI = 15;
+const rateBuckets = new Map();
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function isRateLimited(ip, isAiAction) {
+  const now = Date.now();
+  const key = `${ip}:${isAiAction ? 'ai' : 'gen'}`;
+  const limit = isAiAction ? RATE_MAX_AI : RATE_MAX_GENERAL;
+  const entry = rateBuckets.get(key);
+
+  if (!entry || now > entry.resetAt) {
+    rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    if (rateBuckets.size > 3000) {
+      for (const [k, v] of rateBuckets.entries()) {
+        if (now > v.resetAt) rateBuckets.delete(k);
+      }
+    }
+    return false;
+  }
+
+  entry.count += 1;
+  return entry.count > limit;
+}
+
+function isPrivateOrLocalHost(hostname = '') {
+  const host = String(hostname).trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    return true;
+  }
+  // IPv6 private/link-local (fc00::/7, fe80::/10)
+  if (/^(fc|fd|fe[89ab])[0-9a-f]{0,2}:/i.test(host)) return true;
+  // IPv4 literal checks
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // Cloud metadata / link-local
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  }
+  return false;
+}
+
 function isValidHttpUrl(value) {
   if (!value || typeof value !== 'string') return false;
   try {
     const parsed = new URL(value.trim());
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (isPrivateOrLocalHost(parsed.hostname)) return false;
+    return true;
   } catch {
     return false;
+  }
+}
+
+function isVercelBlobUrl(value) {
+  if (!isValidHttpUrl(value)) return false;
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const h = parsed.hostname.toLowerCase();
+    return h.endsWith('.public.blob.vercel-storage.com') || h.endsWith('.blob.vercel-storage.com');
+  } catch {
+    return false;
+  }
+}
+
+async function safeDeleteBlobs(urls = []) {
+  const uniqueBlobUrls = Array.from(new Set(urls.filter((u) => isVercelBlobUrl(u))));
+  if (uniqueBlobUrls.length === 0) return;
+  try {
+    await del(uniqueBlobUrls);
+  } catch (err) {
+    console.warn('[blob-cleanup-warning]', err?.message || err);
   }
 }
 
@@ -377,6 +464,15 @@ async function fetchUrlBuffer(url) {
   return response.arrayBuffer();
 }
 
+async function fetchUrlText(url) {
+  if (!url) return '';
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch extracted text (HTTP ${response.status}).`);
+  }
+  return response.text();
+}
+
 async function compressPdfToTarget(convertapi, fileUrl, compressSize, compressUnit) {
   const numericSize = parseInt(compressSize, 10);
   const targetBytes =
@@ -429,7 +525,7 @@ async function compressPdfToTarget(convertapi, fileUrl, compressSize, compressUn
   return bestUrl;
 }
 
-async function applyPdfPostTransforms(convertapi, initialUrl, options = {}) {
+async function applyPdfPostTransforms(convertapi, initialUrl, options = {}, tempBlobs = []) {
   let finalUrl = initialUrl;
 
   if (options.splitRange) {
@@ -447,6 +543,9 @@ async function applyPdfPostTransforms(convertapi, initialUrl, options = {}) {
         access: 'public',
         contentType: 'application/pdf',
       });
+      if (options.watermark || options.compress || options.password) {
+        tempBlobs.push(blob.url);
+      }
       finalUrl = blob.url;
     }
   }
@@ -517,12 +616,39 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing action parameter.' });
   }
 
+  const AI_ACTIONS = new Set([
+    'ai-summarizer',
+    'translate-pdf',
+    'ai-compare',
+    'pdf-to-enterprise-md',
+    'ai-doc-chat',
+    'ai-redact-detect',
+    'pdf-to-markdown',
+  ]);
+  const REUSE_INPUT_BLOB_ACTIONS = new Set([
+    'ai-summarizer',
+    'translate-pdf',
+    'ai-doc-chat',
+    'redact-pdf',
+  ]);
+
+  if (isRateLimited(getClientIp(req), AI_ACTIONS.has(action))) {
+    return res.status(429).json({
+      error: 'Too many requests. Please wait a minute and try again.',
+    });
+  }
+
   const rawUrls = Array.isArray(body.fileUrls)
     ? body.fileUrls
     : fileUrl
     ? [fileUrl]
     : [];
-  const fileUrls = rawUrls.filter((u) => isValidHttpUrl(u));
+  // Strict SSRF protection: uploaded files must come from Vercel Blob storage
+  // (html-to-pdf validates public web URLs separately with isValidHttpUrl)
+  const fileUrls =
+    action === 'html-to-pdf'
+      ? rawUrls.filter((u) => isValidHttpUrl(u))
+      : rawUrls.filter((u) => isVercelBlobUrl(u));
   const primaryFileUrl = fileUrls[0] || '';
 
   const noUrlRequired =
@@ -531,7 +657,12 @@ export default async function handler(req, res) {
     (action === 'pdf-to-word' && Boolean(body.fileBase64));
 
   if (!noUrlRequired && fileUrls.length === 0) {
-    return res.status(400).json({ error: 'No valid file URLs provided.' });
+    return res.status(400).json({ error: 'No valid uploaded file URLs provided.' });
+  }
+
+  const tempBlobsToDelete = [];
+  if (action !== 'html-to-pdf' && !REUSE_INPUT_BLOB_ACTIONS.has(action)) {
+    tempBlobsToDelete.push(...fileUrls);
   }
 
   try {
@@ -1045,7 +1176,8 @@ ${text}`;
           access: 'public',
           contentType: 'application/pdf',
         });
-        const finalUrl = await applyPdfPostTransforms(convertapi, blob.url, options);
+        if (options.splitRange || options.watermark || options.compress || options.password) tempBlobsToDelete.push(blob.url);
+        const finalUrl = await applyPdfPostTransforms(convertapi, blob.url, options, tempBlobsToDelete);
         return res.status(200).json({
           success: true,
           downloadUrl: finalUrl,
@@ -1055,7 +1187,7 @@ ${text}`;
 
       const finalUrls = [];
       for (const itemUrl of convertedUrls) {
-        finalUrls.push(await applyPdfPostTransforms(convertapi, itemUrl, options));
+        finalUrls.push(await applyPdfPostTransforms(convertapi, itemUrl, options, tempBlobsToDelete));
       }
 
       if (finalUrls.length > 1) {
@@ -1174,6 +1306,7 @@ ${text}`;
           await trimmedDoc.save(),
           { access: 'public', contentType: 'application/pdf' }
         );
+        tempBlobsToDelete.push(trimmedBlob.url);
         sourceForCompress = trimmedBlob.url;
       }
 
@@ -1267,7 +1400,7 @@ ${text}`;
             'pdf'
           );
           const txtUrl = extractFirstFileUrl(txtRes);
-          const textContent = txtUrl ? await (await fetch(txtUrl)).text() : '';
+          const textContent = txtUrl ? await fetchUrlText(txtUrl) : '';
           const newDoc = await PDFDocument.create();
           const font = await newDoc.embedFont(StandardFonts.Helvetica);
           const lines = sanitizeWinAnsiText(textContent).split('\n').slice(0, 200);
@@ -1295,7 +1428,7 @@ ${text}`;
         try {
           const txtRes = await convertapi.convert('txt', { File: primaryFileUrl }, 'pdf');
           const txtUrl = extractFirstFileUrl(txtRes);
-          const extractedText = txtUrl ? await (await fetch(txtUrl)).text() : '';
+          const extractedText = txtUrl ? await fetchUrlText(txtUrl) : '';
           if (extractedText.trim()) {
             const prompt = `Analyze the following document and suggest clean Title, Author, and Keywords in strict JSON ONLY: {"title": "", "author": "", "keywords": [""]}. No markdown.\n\nContent:\n${extractedText.slice(0, 3000)}`;
             const aiText = await callGroqChat(prompt, {
@@ -1322,6 +1455,7 @@ ${text}`;
         access: 'public',
         contentType: 'application/pdf',
       });
+      tempBlobsToDelete.push(tmpBlob.url);
       let workingBlobUrl = tmpBlob.url;
 
       if (applyTransform.compress) {
@@ -1405,7 +1539,7 @@ ${text}`;
         };
         const txtRes = await convertapi.convert('txt', convertOptions, 'pdf');
         const txtUrl = extractFirstFileUrl(txtRes);
-        if (txtUrl) combinedText += `${await (await fetch(txtUrl)).text()}\n\n`;
+        if (txtUrl) combinedText += `${await fetchUrlText(txtUrl)}\n\n`;
       }
       combinedText = combinedText.slice(0, 20000);
       if (!combinedText.trim()) {
@@ -1447,32 +1581,44 @@ ${text}`;
       return res.status(200).json({ success: true, markdown });
     } else if (action === 'ocr-pdf') {
       const format = String(body.format || 'txt').toLowerCase();
+      const rawExt = String(
+        body.sourceFormat || primaryFileUrl.split('.').pop().split('?')[0] || ''
+      ).toLowerCase();
+      const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tiff', 'tif']);
+
+      let sourcePdfUrl = primaryFileUrl;
+      if (IMAGE_EXTS.has(rawExt)) {
+        const fromFmt = rawExt === 'jpeg' ? 'jpg' : rawExt === 'tif' ? 'tiff' : rawExt;
+        const imgToPdf = await convertapi.convert('pdf', { File: primaryFileUrl }, fromFmt);
+        sourcePdfUrl = extractFirstFileUrl(imgToPdf) || primaryFileUrl;
+      }
+
       if (format === 'txt') {
         result = await convertapi.convert(
           'txt',
-          { File: primaryFileUrl, OcrMode: 'force' },
+          { File: sourcePdfUrl, OcrMode: 'force' },
           'pdf'
         );
       } else if (format === 'pdfa' || format === 'pdf') {
         result = await convertapi.convert(
           'ocr',
-          { File: primaryFileUrl, OcrMode: 'always', OutputType: 'pdf' },
+          { File: sourcePdfUrl, OcrMode: 'always', OutputType: 'pdf' },
           'pdf'
         );
       } else if (format === 'xlsx') {
         result = await convertapi.convert(
           'xlsx',
-          { File: primaryFileUrl, OcrMode: 'force' },
+          { File: sourcePdfUrl, OcrMode: 'force' },
           'pdf'
         );
       } else if (format === 'docx') {
         result = await convertapi.convert(
           'docx',
-          { File: primaryFileUrl, Ocr: 'true' },
+          { File: sourcePdfUrl, Ocr: 'true' },
           'pdf'
         );
       } else {
-        result = await convertapi.convert(format, { File: primaryFileUrl }, 'pdf');
+        result = await convertapi.convert(format, { File: sourcePdfUrl }, 'pdf');
       }
     } else if (action === 'html-to-pdf') {
       const htmlContent = typeof body.htmlContent === 'string' ? body.htmlContent : '';
@@ -1500,8 +1646,11 @@ ${text}`;
         }
       }
       if (options.scale) {
-        const scaleVal = String(options.scale) === '1' ? 100 : parseInt(options.scale, 10);
-        if (Number.isFinite(scaleVal)) convertOptions.Scale = scaleVal;
+        const rawScale = parseFloat(options.scale);
+        if (Number.isFinite(rawScale) && rawScale > 0) {
+          const scalePct = rawScale <= 2 ? Math.round(rawScale * 100) : Math.round(rawScale);
+          convertOptions.Scale = Math.min(200, Math.max(10, scalePct));
+        }
       }
       if (options.background === false) convertOptions.PrintBackground = 'false';
       if (options.headerFooter) {
@@ -1519,6 +1668,7 @@ ${text}`;
           access: 'public',
           contentType: 'text/html;charset=utf-8',
         });
+        tempBlobsToDelete.push(tempBlob.url);
         convertOptions.File = tempBlob.url;
         result = await convertapi.convert('pdf', convertOptions, 'html');
       } else {
@@ -1604,7 +1754,7 @@ ${text}`;
       const options = body.options || {};
 
       if (action === 'ai-compare') {
-        const fileUrl2 = isValidHttpUrl(body.fileUrl2) ? body.fileUrl2 : fileUrls[1];
+        const fileUrl2 = isVercelBlobUrl(body.fileUrl2) ? body.fileUrl2 : fileUrls[1];
         if (!primaryFileUrl || !fileUrl2) {
           return res.status(400).json({ error: 'Two valid PDF URLs are required to compare.' });
         }
@@ -1620,8 +1770,8 @@ ${text}`;
         ]);
         const url1 = extractFirstFileUrl(res1);
         const url2 = extractFirstFileUrl(res2);
-        const text1 = (url1 ? await (await fetch(url1)).text() : '').slice(0, 10000);
-        const text2 = (url2 ? await (await fetch(url2)).text() : '').slice(0, 10000);
+        const text1 = (url1 ? await fetchUrlText(url1) : '').slice(0, 10000);
+        const text2 = (url2 ? await fetchUrlText(url2) : '').slice(0, 10000);
 
         let prompt = 'Compare the following two documents and generate a clear report. ';
         if (options.comparisonType === 'semantic') {
@@ -1662,7 +1812,7 @@ ${text}`;
         };
         const txtRes = await convertapi.convert('txt', txtOpts, 'pdf');
         const txtUrl = extractFirstFileUrl(txtRes);
-        if (txtUrl) combinedText += `${await (await fetch(txtUrl)).text()}\n\n`;
+        if (txtUrl) combinedText += `${await fetchUrlText(txtUrl)}\n\n`;
       }
       combinedText = combinedText.slice(0, 15000);
 
@@ -1785,5 +1935,7 @@ ${text}`;
     return res.status(500).json({
       error: error?.message || 'Server processing failed.',
     });
+  } finally {
+    await safeDeleteBlobs(tempBlobsToDelete);
   }
 }
