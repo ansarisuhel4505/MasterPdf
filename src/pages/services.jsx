@@ -48,6 +48,10 @@ export default function Services() {
     <div className="min-h-screen flex flex-col font-sans bg-[#F5F5F7]">
       <Head>
         <title>Our Services - MasterPdf</title>
+        <meta
+  name="description"
+  content="Explore MasterPdf's free online PDF, Office conversion, compression, OCR, and document security services."
+/>
       </Head>
       <Navbar />
 
