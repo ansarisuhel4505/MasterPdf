@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { useTheme } from 'next-themes';
 import { useSession, signIn, signOut } from 'next-auth/react';
 import {
@@ -36,6 +37,8 @@ import {
   Languages,
   FileCode2,
   Eraser,
+  Search,
+  CornerDownLeft,
 } from 'lucide-react';
 
 const CONVERT_TO_PDF = [
@@ -127,6 +130,13 @@ const MEGA_MENU_COLUMNS = [
 
 const MOBILE_TOOL_GROUPS = MEGA_MENU_COLUMNS.flat();
 
+const ALL_SEARCHABLE_TOOLS = MOBILE_TOOL_GROUPS.flatMap((group) =>
+  group.items.map((item) => ({
+    ...item,
+    category: group.heading,
+  }))
+);
+
 function ToolLinkList({ items, onItemClick, compact = false }) {
   return (
     <ul className={`space-y-1 ${compact ? 'ml-1' : ''}`}>
@@ -174,6 +184,7 @@ function UserAvatar({ user, sizeClass = 'w-8 h-8' }) {
 }
 
 export default function Navbar() {
+  const router = useRouter();
   const { data: session } = useSession();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
@@ -181,6 +192,23 @@ export default function Navbar() {
   const [activeDropdown, setActiveDropdown] = useState(null);
   const [mobileConvertOpen, setMobileConvertOpen] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+
+  // Global Ctrl+K Command Palette state
+  const [isCmdOpen, setIsCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState('');
+  const [cmdIndex, setCmdIndex] = useState(0);
+  const cmdInputRef = useRef(null);
+
+  const cmdResults = useMemo(() => {
+    const q = cmdQuery.trim().toLowerCase();
+    if (!q) return ALL_SEARCHABLE_TOOLS;
+    return ALL_SEARCHABLE_TOOLS.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.href.toLowerCase().includes(q)
+    );
+  }, [cmdQuery]);
 
   useEffect(() => {
     setMounted(true);
@@ -215,14 +243,50 @@ export default function Navbar() {
     };
   }, [isSidebarOpen]);
 
-  // Close menus on Escape key
+  // Global Ctrl+K / Cmd+K shortcut & Escape handler
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') closeAllMenus();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCmdOpen((prev) => !prev);
+        setCmdQuery('');
+        setCmdIndex(0);
+        setActiveDropdown(null);
+        setIsSidebarOpen(false);
+        return;
+      }
+      if (e.key === 'Escape') {
+        setIsCmdOpen(false);
+        closeAllMenus();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [closeAllMenus]);
+
+  useEffect(() => {
+    if (isCmdOpen) {
+      setTimeout(() => cmdInputRef.current?.focus(), 30);
+    }
+  }, [isCmdOpen]);
+
+  const handleCmdKeyDown = (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setCmdIndex((prev) => (cmdResults.length ? (prev + 1) % cmdResults.length : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setCmdIndex((prev) =>
+        cmdResults.length ? (prev - 1 + cmdResults.length) % cmdResults.length : 0
+      );
+    } else if (e.key === 'Enter' && cmdResults[cmdIndex]) {
+      e.preventDefault();
+      const target = cmdResults[cmdIndex].href;
+      setIsCmdOpen(false);
+      setCmdQuery('');
+      router.push(target);
+    }
+  };
 
   const isDark = resolvedTheme === 'dark';
 
@@ -355,8 +419,24 @@ export default function Navbar() {
           </div>
         </div>
 
-        {/* Right side: Dark Mode Toggle & Auth */}
-        <div className="flex items-center gap-3 sm:gap-4">
+        {/* Right side: Quick Search (Ctrl+K), Dark Mode Toggle & Auth */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setIsCmdOpen(true);
+              setCmdQuery('');
+              setCmdIndex(0);
+            }}
+            aria-label="Quick search tools (Ctrl+K)"
+            className="inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-gray-200 dark:border-slate-700 text-gray-600 text-xs font-semibold transition cursor-pointer"
+          >
+            <Search size={15} className="text-gray-500" />
+            <span className="hidden lg:inline">Search tools...</span>
+            <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-bold bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-600 rounded text-gray-500">
+              Ctrl K
+            </kbd>
+          </button>
           {mounted && (
             <button
               type="button"
@@ -592,6 +672,94 @@ export default function Navbar() {
           </div>
         </div>
       </aside>
+
+      {/* Global Ctrl+K Command Palette */}
+      {isCmdOpen && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-start justify-center pt-16 sm:pt-24 px-4"
+          onClick={() => setIsCmdOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-gray-200 dark:border-slate-700">
+              <Search size={18} className="text-[#E5322D] shrink-0" />
+              <input
+                ref={cmdInputRef}
+                type="text"
+                value={cmdQuery}
+                onChange={(e) => {
+                  setCmdQuery(e.target.value);
+                  setCmdIndex(0);
+                }}
+                onKeyDown={handleCmdKeyDown}
+                placeholder="Jump to any of 32 PDF, OCR, or AI tools..."
+                aria-label="Search tools"
+                className="flex-1 bg-transparent outline-none text-sm text-gray-900 dark:text-white placeholder:text-gray-400"
+              />
+              <button
+                type="button"
+                onClick={() => setIsCmdOpen(false)}
+                className="text-xs font-bold text-gray-400 hover:text-gray-600 px-1.5 py-0.5 border rounded cursor-pointer"
+              >
+                ESC
+              </button>
+            </div>
+
+            <div className="max-h-[55vh] overflow-y-auto p-2">
+              {cmdResults.length === 0 ? (
+                <p className="text-center text-sm text-gray-500 py-8">
+                  No tools found for &ldquo;{cmdQuery}&rdquo;.
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {cmdResults.map((tool, idx) => {
+                    const Icon = tool.icon;
+                    const active = idx === cmdIndex;
+                    return (
+                      <li key={tool.href}>
+                        <button
+                          type="button"
+                          onMouseEnter={() => setCmdIndex(idx)}
+                          onClick={() => {
+                            setIsCmdOpen(false);
+                            setCmdQuery('');
+                            router.push(tool.href);
+                          }}
+                          className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition cursor-pointer ${
+                            active
+                              ? 'bg-red-50 dark:bg-slate-800 text-[#E5322D]'
+                              : 'hover:bg-gray-50 dark:hover:bg-slate-800/60 text-gray-800 dark:text-gray-200'
+                          }`}
+                        >
+                          <span className="flex items-center gap-3 min-w-0">
+                            <Icon size={18} className={`${tool.color} shrink-0`} />
+                            <span className="font-semibold text-sm truncate">
+                              {tool.label}
+                            </span>
+                          </span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                              {tool.category}
+                            </span>
+                            {active && <CornerDownLeft size={14} className="text-[#E5322D]" />}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <div className="px-4 py-2 bg-gray-50 dark:bg-slate-800/80 border-t border-gray-200 dark:border-slate-700 flex items-center justify-between text-[11px] text-gray-500">
+              <span>Use ↑↓ arrows and Enter to open</span>
+              <span>32 Tools • MasterPdf</span>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
