@@ -2,6 +2,9 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/router';
+import ChainActions from '../components/ChainActions';
+import { consumeChainFile } from '../lib/toolChain';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
@@ -298,6 +301,14 @@ function generateStampText(name) {
 }
 
 export default function VisualSignPdf() {
+  const router = useRouter();
+useEffect(() => {
+  if (!router.isReady || router.query.chain !== '1') return;
+  consumeChainFile().then((handoff) => {
+    if (handoff?.file) addPdfFiles([handoff.file]);
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [router.isReady, router.query.chain]);
   const [workerReady, setWorkerReady] = useState(false);
 
   const [files, setFiles] = useState([]);
@@ -1740,6 +1751,12 @@ export default function VisualSignPdf() {
                   <Trash2 size={17} /> Clear
                 </button>
               </div>
+              <ChainActions
+  fileUrl={downloadUrl}
+  fileName={downloadName || 'Signed_Document.pdf'}
+  currentTool="sign-pdf"
+/>
+```[cite: 26]
 
               <div className="flex flex-wrap justify-center gap-4 text-xs font-semibold text-gray-600 pt-4 border-t border-gray-100">
                 <Link href="/protect-pdf" className="hover:text-[#E5322D] transition">
