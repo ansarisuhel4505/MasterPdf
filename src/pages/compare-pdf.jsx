@@ -426,9 +426,10 @@ export default function ComparePdf() {
   const exportReportHtml = () => {
     if (!report) return;
     const escaped = report
-      .replace(/&/g, '&')
-      .replace(/</g, '<')
-      .replace(/>/g, '>');
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
     const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><title>Comparison Report</title></head><body><pre style="white-space:pre-wrap;font-family:sans-serif">${escaped}</pre></body></html>`;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     downloadBlob(blob, 'comparison-report.html');
