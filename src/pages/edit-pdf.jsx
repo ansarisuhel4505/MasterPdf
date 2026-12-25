@@ -2669,9 +2669,7 @@ useEffect(() => {
   fileUrl={downloadUrl}
   fileName={downloadName || 'Edited_Document.pdf'}
   currentTool="edit-pdf"
-/>
-```[cite: 49]
-
+                />
               {downloadUrl && workerReady && (
                 <div className="w-full max-h-[60vh] overflow-auto bg-gray-200 dark:bg-slate-900 border border-gray-300 rounded-xl p-3 sm:p-5 mb-6 flex flex-col items-center gap-4">
                   <Document
