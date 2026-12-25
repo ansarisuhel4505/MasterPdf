@@ -5,7 +5,6 @@ import dynamic from 'next/dynamic';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { upload } from '@vercel/blob/client';
-import { marked } from 'marked';
 import {
   UploadCloud,
   FileText,
@@ -55,7 +54,7 @@ export default function RedactPdf() {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [aiEntities, setAiEntities] = useState([]);
-  const [aiNotesMarkdown, setAiNotesMarkdown] = useState('');
+  const [aiNotesText, setAiNotesText] = useState('');
   const [isDetectingPii, setIsDetectingPii] = useState(false);
 
   // Boxes stored as normalized percentages: { id, page, xPct, yPct, wPct, hPct, label, source }
@@ -111,7 +110,7 @@ export default function RedactPdf() {
     setSelectedBoxId(null);
     setDraftBox(null);
     setAiEntities([]);
-    setAiNotesMarkdown('');
+    setAiNotesText('');
     setResultUrl('');
     setResultName('');
     setCurrentPage(1);
@@ -241,7 +240,7 @@ export default function RedactPdf() {
   const handleAiPiiDetect = async () => {
     if (!file || isDetectingPii) return;
     setIsDetectingPii(true);
-    setAiNotesMarkdown('');
+    setAiNotesText('');
     try {
       const text = await extractPdfText();
       if (!text) {
@@ -277,11 +276,11 @@ export default function RedactPdf() {
         setBoxes((prev) => [...prev, ...newBoxes]);
       }
 
-      const summaryMd =
-        `Detected **${entities.length}** potential PII item(s)` +
-        (added > 0 ? ` and placed **${added}** box(es).` : '. Draw boxes manually if needed.');
-      setAiNotesMarkdown(summaryMd);
-      showToast(summaryMd.replace(/\*\*/g, ''));
+      const summaryText =
+        `Detected ${entities.length} potential PII item(s)` +
+        (added > 0 ? ` and placed ${added} box(es).` : '. Draw boxes manually if needed.');
+      setAiNotesText(summaryText);
+      showToast(summaryText);
     } catch (err) {
       showToast(err?.message || 'AI PII detection failed.', 'error');
     } finally {
@@ -399,7 +398,7 @@ export default function RedactPdf() {
           name="description"
           content="Detect sensitive personal information with AI and mask PDF regions before sharing. Runs on MasterPdf."
         />
-        <link rel="canonical" href={PAGE_URL} />
+        <link rel="canonical" href={PAGE_URL} key="canonical" />
       </Head>
 
       <Navbar />
@@ -500,11 +499,10 @@ export default function RedactPdf() {
                   )}
                 </button>
 
-                {aiNotesMarkdown && (
-                  <div
-                    className="text-xs bg-indigo-50 text-indigo-950 border border-indigo-200 rounded-lg p-3"
-                    dangerouslySetInnerHTML={{ __html: marked.parse(aiNotesMarkdown) }}
-                  />
+                {aiNotesText && (
+                  <div className="text-xs bg-indigo-50 text-indigo-950 border border-indigo-200 rounded-lg p-3 font-medium">
+                    {aiNotesText}
+                  </div>
                 )}
 
                 {aiEntities.length > 0 && (
@@ -710,7 +708,7 @@ export default function RedactPdf() {
 
               <p className="text-xs text-gray-500 mt-3 flex items-center gap-1.5">
                 <AlertTriangle size={14} className="text-amber-600 shrink-0" />
-                Review all boxes before exporting; permanent redaction masks are applied server-side.
+                Review all boxes before exporting. Note: blackout boxes visually mask content on the page; for strict legal redaction of underlying text streams, flatten or rasterize pages before sharing.
               </p>
             </section>
           </div>
