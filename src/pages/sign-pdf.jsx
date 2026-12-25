@@ -1756,8 +1756,6 @@ useEffect(() => {
   fileName={downloadName || 'Signed_Document.pdf'}
   currentTool="sign-pdf"
 />
-```[cite: 26]
-
               <div className="flex flex-wrap justify-center gap-4 text-xs font-semibold text-gray-600 pt-4 border-t border-gray-100">
                 <Link href="/protect-pdf" className="hover:text-[#E5322D] transition">
                   Protect with Password →
