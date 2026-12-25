@@ -406,7 +406,7 @@ export default function RepairPDF() {
         />
         <meta property="og:url" content={PAGE_URL} />
         <meta property="og:type" content="website" />
-        <link rel="canonical" href={PAGE_URL} />
+       <link rel="canonical" href={PAGE_URL} key="canonical" />
       </Head>
 
       <Navbar />
