@@ -90,7 +90,7 @@ useEffect(() => {
   });
   // eslint-disable-next-line react-hooks/exhaustive-deps
 }, [router.isReady, router.query.chain]);
-```[cite: 22]
+
   const [workerReady, setWorkerReady] = useState(false);
   const [file, setFile] = useState(null);
   const [fileUrl, setFileUrl] = useState(null);
