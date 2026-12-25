@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Head from 'next/head';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/router';
+import { consumeChainFile } from '../lib/toolChain';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { PDFDocument, rgb, degrees, StandardFonts } from 'pdf-lib';
@@ -78,6 +80,17 @@ function parseCustomPages(input, totalPages) {
 }
 
 export default function AdvancedWatermark() {
+  const router = useRouter();
+useEffect(() => {
+  if (!router.isReady || router.query.chain !== '1') return;
+  consumeChainFile().then((handoff) => {
+    if (handoff?.file) {
+      handleFileChange({ target: { files: [handoff.file], value: '' } });
+    }
+  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [router.isReady, router.query.chain]);
+```[cite: 22]
   const [workerReady, setWorkerReady] = useState(false);
   const [file, setFile] = useState(null);
   const [fileUrl, setFileUrl] = useState(null);
