@@ -1,19 +1,22 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Head from 'next/head';
+import { useRouter } from 'next/router';
+import { consumeChainFile } from '../lib/toolChain';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { PDFDocument } from 'pdf-lib';
-import { pdfjs } from 'react-pdf';
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
 import { upload } from '@vercel/blob/client';
-import { 
-  UploadCloud, FileText, ArrowRight, Settings, ScanText, 
+import {
+  UploadCloud, FileText, ArrowRight, Settings, ScanText,
   History, Loader2, Trash2, CheckCircle2, FolderOpen, Layers, Globe
 } from 'lucide-react';
 
-if (typeof window !== 'undefined') {
-  pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version || '3.11.174'}/build/pdf.worker.min.mjs`;
+async function getClientPdfJs() {
+  const { pdfjs } = await import('react-pdf');
+  if (pdfjs?.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version || '4.4.168'}/build/pdf.worker.min.mjs`;
+  }
+  return pdfjs;
 }
 
 // FAST THUMBNAIL COMPONENT 
@@ -47,7 +50,16 @@ const PageThumbnail = ({ page, zoomLevel, removePage }) => {
 };
 
 export default function PdfToWord() {
+  const router = useRouter();
   const [pages, setPages] = useState([]);
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = (msg, type = 'error') => {
+    setToast({ msg, type });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
+  };
   const [isConverting, setIsConverting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [dragActive, setDragActive] = useState(false);
@@ -63,10 +75,36 @@ export default function PdfToWord() {
   const progressInterval = useRef(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem('masterpdf-recent-word');
-    if (saved) setRecentFiles(JSON.parse(saved));
-    return () => clearInterval(progressInterval.current);
+    try {
+      const saved = localStorage.getItem('masterpdf-recent-word');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setRecentFiles(parsed);
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+    return () => {
+      clearInterval(progressInterval.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!router.isReady || router.query.chain !== '1') return;
+    consumeChainFile().then(async (handoff) => {
+      if (!handoff?.file) return;
+      try {
+        const sourceId = `src-${Date.now()}-${Math.random()}`;
+        const extracted = await extractPagesFromPDF(handoff.file, sourceId);
+        setPages((prev) => [...prev, ...extracted]);
+        showToast('Loaded file from previous tool!', 'success');
+      } catch {
+        showToast('Could not read handed-off PDF.', 'error');
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router.isReady, router.query.chain]);
 
   // FAST BASE64 THUMBNAIL EXTRACTOR (Memory Safe)
   const extractPagesFromPDF = async (file, sourceId) => {
@@ -75,6 +113,7 @@ export default function PdfToWord() {
     // .slice(0) is used to prevent pdfjs from detaching our original buffer
     const uint8Array = new Uint8Array(arrayBuffer.slice(0)); 
     
+    const pdfjs = await getClientPdfJs();
     const pdfJsDoc = await pdfjs.getDocument({ data: uint8Array }).promise;
     const totalPages = pdfJsDoc.numPages; 
     
@@ -110,7 +149,7 @@ export default function PdfToWord() {
     const validPdfs = selectedFiles.filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
     
     if (validPdfs.length === 0) {
-      alert("Please upload valid PDF files only.");
+      showToast("Please upload valid PDF files only.", "error");
       return;
     }
 
@@ -121,7 +160,7 @@ export default function PdfToWord() {
         const extracted = await extractPagesFromPDF(file, sourceId);
         newPages.push(...extracted);
       } catch (err) {
-        alert(`Failed to read ${file.name}. File might be corrupted.`);
+        showToast(`Failed to read ${file.name}. File might be corrupted.`, "error");
       }
     }
     setPages(prev => [...prev, ...newPages]);
@@ -142,7 +181,7 @@ export default function PdfToWord() {
           const extracted = await extractPagesFromPDF(file, sourceId);
           newPages.push(...extracted);
         } catch (err) {
-          alert(`Failed to read ${file.name}.`);
+          showToast(`Failed to read ${file.name}.`, "error");
         }
       }
       setPages(prev => [...prev, ...newPages]);
@@ -239,13 +278,14 @@ export default function PdfToWord() {
 
         const newRecent = [{ name: `${mainFilename}.docx`, time: new Date().toLocaleString() }, ...recentFiles].slice(0, 5);
         setRecentFiles(newRecent);
-        localStorage.setItem('masterpdf-recent-word', JSON.stringify(newRecent));
+        try { localStorage.setItem('masterpdf-recent-word', JSON.stringify(newRecent)); } catch {}
+        showToast('Word document downloaded!', 'success');
       } else {
-        alert(`Conversion Failed: ${data.error}`);
+        showToast(`Conversion Failed: ${data.error || "Unknown error"}`, "error");
       }
     } catch (error) {
       console.error(error);
-      alert(`Critical Error: ${error.message || "Failed to connect to conversion server."}`);
+      showToast(error.message || "Failed to connect to conversion server.", "error");
     } finally {
       clearInterval(progressInterval.current);
       setTimeout(() => { setProgress(0); setIsConverting(false); }, 1000);
@@ -255,7 +295,20 @@ export default function PdfToWord() {
   return (
     <div className="min-h-screen flex flex-col font-sans bg-[#F5F5F7]">
       <Head>
-        <title>Convert PDF to Word Online Free | MasterPdf</title>
+        <title>Convert PDF to Word Online Free (DOCX) | MasterPdf</title>
+        <meta
+          name="description"
+          content="Convert PDF documents into editable Microsoft Word (DOCX) files online for free with smart OCR and layout preservation on MasterPdf."
+        />
+        <meta
+          name="keywords"
+          content="pdf to word, convert pdf to docx, pdf to doc, free pdf to word converter, ocr pdf to word, masterpdf"
+        />
+        <meta property="og:title" content="Convert PDF to Word Online Free (DOCX) | MasterPdf" />
+        <meta
+          property="og:description"
+          content="Extract pages and convert PDF files into accurate, editable Word documents online for free."
+        />
       </Head>
 
       <Navbar />
@@ -393,6 +446,15 @@ export default function PdfToWord() {
         )}
       </main>
       <Footer />
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg text-white text-sm font-semibold ${
+            toast.type === 'error' ? 'bg-red-600' : 'bg-green-600'
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
     </div>
   );
 }
