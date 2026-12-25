@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
+import { useRouter } from 'next/router';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import ChainActions from '../components/ChainActions';
+import { consumeChainFile } from '../lib/toolChain';
 import { upload } from '@vercel/blob/client';
 import {
   UploadCloud,
@@ -61,6 +64,7 @@ function revokeIfBlob(url) {
 }
 
 export default function CompressPdf() {
+  const router = useRouter();
   const [file, setFile] = useState(null);
   const [fileType, setFileType] = useState('');
   const [previewUrl, setPreviewUrl] = useState('');
@@ -111,6 +115,17 @@ export default function CompressPdf() {
       revokeIfBlob(resultUrlRef.current);
     };
   }, []);
+
+  // Auto-load file handed off from another MasterPdf tool (?chain=1)
+  useEffect(() => {
+    if (!router.isReady || router.query.chain !== '1') return;
+    consumeChainFile().then((handoff) => {
+      if (handoff?.file) {
+        loadSelectedFile(handoff.file);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router.isReady, router.query.chain]);
 
   const clearResult = () => {
     revokeIfBlob(resultUrlRef.current);
@@ -810,6 +825,14 @@ export default function CompressPdf() {
                         <RefreshCw size={14} /> New
                       </button>
                     </div>
+
+                    {resultName.toLowerCase().endsWith('.pdf') && (
+                      <ChainActions
+                        fileUrl={resultUrl}
+                        fileName={resultName}
+                        currentTool="compress-pdf"
+                      />
+                    )}
                   </div>
                 )}
               </div>
