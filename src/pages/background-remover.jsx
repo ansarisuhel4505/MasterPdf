@@ -32,11 +32,17 @@ import {
   Check,
   Wand2,
   Sun,
-  Layers,
   Scissors,
+  User,
+  Box,
 } from 'lucide-react';
 
 const PAGE_URL = 'https://pdftools.suhelansari.tech/background-remover';
+
+const MEDIAPIPE_WASM_URL =
+  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
+const MEDIAPIPE_SELFIE_MODEL =
+  'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
 
 const QUICK_COLORS = [
   { hex: '#FFFFFF', label: 'White (Passport)' },
@@ -75,14 +81,17 @@ const CHECKERBOARD_STYLE = {
 };
 
 const DEFAULT_SETTINGS = {
-  bgType: 'transparent', // 'transparent' | 'color' | 'gradient' | 'image'
+  bgType: 'transparent',
   bgColor: '#FFFFFF',
   gradStart: '#667eea',
   gradEnd: '#764ba2',
   gradAngle: 135,
   customBgUrl: '',
   bgBlur: 0,
-  bgFit: 'cover', // 'cover' | 'contain'
+  bgFit: 'cover',
+
+  // Edge & Matte Cleanup (removes ghosting / haze automatically)
+  ghostCleanup: 150,
 
   // Subject transform & crop
   autoTrim: false,
@@ -91,7 +100,7 @@ const DEFAULT_SETTINGS = {
   flipH: false,
   flipV: false,
 
-  // Subject color adjustments
+  // Subject color match
   brightness: 100,
   contrast: 100,
   saturation: 100,
@@ -112,10 +121,28 @@ const DEFAULT_SETTINGS = {
   sizePreset: 'original',
   resizeWidth: '',
   resizeHeight: '',
-  format: 'png', // 'png' | 'webp' | 'jpeg'
+  format: 'png',
   quality: 92,
   targetKb: '',
 };
+
+let cachedPersonSegmenter = null;
+
+async function getPersonSegmenter() {
+  if (cachedPersonSegmenter) return cachedPersonSegmenter;
+  const { FilesetResolver, ImageSegmenter } = await import('@mediapipe/tasks-vision');
+  const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+  cachedPersonSegmenter = await ImageSegmenter.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath: MEDIAPIPE_SELFIE_MODEL,
+      delegate: 'GPU',
+    },
+    runningMode: 'IMAGE',
+    outputCategoryMask: false,
+    outputConfidenceMasks: true,
+  });
+  return cachedPersonSegmenter;
+}
 
 function sanitizeBaseName(name = 'image') {
   const withoutExt = String(name).replace(/\.[^/.]+$/, '');
@@ -135,6 +162,157 @@ function canvasToBlob(canvas, mimeType, qualityPct) {
   });
 }
 
+// Removes semi-transparent ghost/haze pixels (e.g. faded vehicles or shadows)
+function cleanGhostAlpha(ctx, width, height, cutoff = 150) {
+  if (!cutoff || cutoff <= 0) return;
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const d = imgData.data;
+  const low = Math.max(0, cutoff - 30);
+  const high = Math.min(255, cutoff + 25);
+
+  for (let i = 3; i < d.length; i += 4) {
+    const a = d[i];
+    if (a <= low) {
+      d[i] = 0;
+    } else if (a >= high) {
+      d[i] = 255;
+    } else {
+      d[i] = Math.round(((a - low) / (high - low)) * 255);
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
+
+// Person-Only Hybrid Segmentation:
+// Uses MediaPipe Selfie Segmenter to isolate ONLY humans (drops cars/bikes/walls),
+// then intersects with @imgly isnet cutout for crisp hair & cloth edges.
+async function runPersonOnlyRemoval(file, onProgress) {
+  onProgress(10);
+  const origUrl = URL.createObjectURL(file);
+  const img = new window.Image();
+  img.src = origUrl;
+
+  try {
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error('Failed to load image.'));
+    });
+
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+
+    onProgress(25);
+    const segmenter = await getPersonSegmenter();
+    const segResult = segmenter.segment(img);
+
+    const masks = segResult?.confidenceMasks || [];
+    const personMaskObj = masks.length > 1 ? masks[1] : masks[0];
+    if (!personMaskObj) throw new Error('Person mask unavailable.');
+
+    const maskFloats = personMaskObj.getAsFloat32Array();
+    const maskW = personMaskObj.width;
+    const maskH = personMaskObj.height;
+
+    // Build smooth dilated person mask canvas so fine hair edges aren't clipped
+    const maskCanvas = document.createElement('canvas');
+    maskCanvas.width = maskW;
+    maskCanvas.height = maskH;
+    const mCtx = maskCanvas.getContext('2d');
+    const maskImgData = mCtx.createImageData(maskW, maskH);
+    const md = maskImgData.data;
+
+    for (let i = 0; i < maskFloats.length; i += 1) {
+      const conf = maskFloats[i];
+      let alpha = 0;
+      if (conf >= 0.48) alpha = 255;
+      else if (conf > 0.22) alpha = Math.round(((conf - 0.22) / 0.26) * 255);
+      const p = i * 4;
+      md[p] = 255;
+      md[p + 1] = 255;
+      md[p + 2] = 255;
+      md[p + 3] = alpha;
+    }
+    mCtx.putImageData(maskImgData, 0, 0);
+    if (typeof segResult.close === 'function') segResult.close();
+
+    // Scale mask to full image resolution with slight feather
+    const fullMaskCanvas = document.createElement('canvas');
+    fullMaskCanvas.width = w;
+    fullMaskCanvas.height = h;
+    const fmCtx = fullMaskCanvas.getContext('2d');
+    fmCtx.filter = 'blur(2px)';
+    fmCtx.drawImage(maskCanvas, 0, 0, w, h);
+    fmCtx.filter = 'none';
+
+    onProgress(50);
+
+    // Run high-accuracy isnet cutout for crisp edges, then gate it with the person mask
+    let isnetBlob = null;
+    try {
+      isnetBlob = await removeBackground(file, {
+        model: 'isnet',
+        output: { format: 'image/png', quality: 1 },
+        progress: (_k, cur, tot) => {
+          if (tot) onProgress(50 + Math.round((cur / tot) * 45));
+        },
+      });
+    } catch {
+      isnetBlob = null;
+    }
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = w;
+    outCanvas.height = h;
+    const oCtx = outCanvas.getContext('2d');
+
+    if (isnetBlob) {
+      const cutUrl = URL.createObjectURL(isnetBlob);
+      const cutImg = new window.Image();
+      cutImg.src = cutUrl;
+      await new Promise((res) => {
+        cutImg.onload = res;
+        cutImg.onerror = res;
+      });
+      URL.revokeObjectURL(cutUrl);
+
+      oCtx.drawImage(cutImg, 0, 0, w, h);
+      // Keep only pixels inside the person mask (removes Bolero/cars/background objects)
+      oCtx.globalCompositeOperation = 'destination-in';
+      oCtx.drawImage(fullMaskCanvas, 0, 0, w, h);
+      oCtx.globalCompositeOperation = 'source-over';
+    } else {
+      // Fallback: pure MediaPipe cutout
+      oCtx.drawImage(img, 0, 0, w, h);
+      oCtx.globalCompositeOperation = 'destination-in';
+      oCtx.drawImage(fullMaskCanvas, 0, 0, w, h);
+      oCtx.globalCompositeOperation = 'source-over';
+    }
+
+    onProgress(98);
+    return await canvasToBlob(outCanvas, 'image/png', 100);
+  } finally {
+    URL.revokeObjectURL(origUrl);
+  }
+}
+
+async function runObjectRemoval(file, modelName, onProgress) {
+  try {
+    return await removeBackground(file, {
+      model: modelName,
+      output: { format: 'image/png', quality: 1 },
+      progress: (_k, cur, tot) => {
+        if (tot) onProgress(Math.min(99, Math.round((cur / tot) * 100)));
+      },
+    });
+  } catch {
+    return await removeBackground(file, {
+      progress: (_k, cur, tot) => {
+        if (tot) onProgress(Math.min(99, Math.round((cur / tot) * 100)));
+      },
+    });
+  }
+}
+
 function findAlphaBounds(canvas) {
   const { width, height } = canvas;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -148,8 +326,7 @@ function findAlphaBounds(canvas) {
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const alpha = data[(y * width + x) * 4 + 3];
-      if (alpha > 12) {
+      if (data[(y * width + x) * 4 + 3] > 12) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -186,7 +363,6 @@ async function renderCompositeBlob(cutoutBlob, settings) {
       img.onerror = () => reject(new Error('Failed to decode cutout image.'));
     });
 
-    // Step 1: Prepare subject canvas with rotation/flip/trim/color filters
     const rotRad = ((settings.rotation % 360) * Math.PI) / 180;
     const isQuarterTurn = Math.abs(settings.rotation % 180) === 90;
     const rawW = isQuarterTurn ? img.height : img.width;
@@ -195,7 +371,7 @@ async function renderCompositeBlob(cutoutBlob, settings) {
     const rawCanvas = document.createElement('canvas');
     rawCanvas.width = Math.max(1, rawW);
     rawCanvas.height = Math.max(1, rawH);
-    const rawCtx = rawCanvas.getContext('2d');
+    const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
     if (!rawCtx) throw new Error('Canvas unavailable.');
 
     const filters = [];
@@ -215,7 +391,11 @@ async function renderCompositeBlob(cutoutBlob, settings) {
     rawCtx.restore();
     rawCtx.filter = 'none';
 
-    // Optional Auto-Trim transparent margins
+    // Automatic Ghost/Haze Alpha Cleanup
+    if (settings.ghostCleanup > 0) {
+      cleanGhostAlpha(rawCtx, rawCanvas.width, rawCanvas.height, settings.ghostCleanup);
+    }
+
     let subjectCanvas = rawCanvas;
     if (settings.autoTrim) {
       const b = findAlphaBounds(rawCanvas);
@@ -227,7 +407,6 @@ async function renderCompositeBlob(cutoutBlob, settings) {
       subjectCanvas = trimmed;
     }
 
-    // Step 2: Determine final output canvas dimensions
     const parsedW = parseInt(settings.resizeWidth, 10);
     const parsedH = parseInt(settings.resizeHeight, 10);
     let outW = subjectCanvas.width;
@@ -250,7 +429,7 @@ async function renderCompositeBlob(cutoutBlob, settings) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Output canvas unavailable.');
 
-    // Step 3: Draw Background Layer
+    // Background Layer
     if (settings.bgType === 'color') {
       ctx.fillStyle = settings.bgColor || '#FFFFFF';
       ctx.fillRect(0, 0, outW, outH);
@@ -259,11 +438,12 @@ async function renderCompositeBlob(cutoutBlob, settings) {
       const cx = outW / 2;
       const cy = outH / 2;
       const len = Math.hypot(outW, outH) / 2;
-      const x0 = cx - Math.cos(rad) * len;
-      const y0 = cy - Math.sin(rad) * len;
-      const x1 = cx + Math.cos(rad) * len;
-      const y1 = cy + Math.sin(rad) * len;
-      const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+      const grad = ctx.createLinearGradient(
+        cx - Math.cos(rad) * len,
+        cy - Math.sin(rad) * len,
+        cx + Math.cos(rad) * len,
+        cy + Math.sin(rad) * len
+      );
       grad.addColorStop(0, settings.gradStart || '#667eea');
       grad.addColorStop(1, settings.gradEnd || '#764ba2');
       ctx.fillStyle = grad;
@@ -300,7 +480,6 @@ async function renderCompositeBlob(cutoutBlob, settings) {
       ctx.fillRect(0, 0, outW, outH);
     }
 
-    // Step 4: Fit Subject inside Output Canvas with Padding
     const padPxX = (outW * (Number(settings.paddingPct) || 0)) / 100;
     const padPxY = (outH * (Number(settings.paddingPct) || 0)) / 100;
     const availW = Math.max(10, outW - padPxX * 2);
@@ -311,11 +490,9 @@ async function renderCompositeBlob(cutoutBlob, settings) {
     const drawX = (outW - drawW) / 2;
     const drawY = (outH - drawH) / 2;
 
-    // Optional Sticker Outline (GPU-accelerated radial stamp)
     if (settings.outlineEnabled && settings.outlineWidth > 0) {
       const sil = createSilhouetteCanvas(subjectCanvas, settings.outlineColor || '#FFFFFF');
       const r = Number(settings.outlineWidth);
-      const steps = 16;
       ctx.save();
       if (settings.shadowEnabled) {
         ctx.shadowColor = settings.shadowColor;
@@ -323,14 +500,13 @@ async function renderCompositeBlob(cutoutBlob, settings) {
         ctx.shadowOffsetX = settings.shadowOffsetX;
         ctx.shadowOffsetY = settings.shadowOffsetY;
       }
-      for (let i = 0; i < steps; i += 1) {
-        const a = (i / steps) * Math.PI * 2;
+      for (let i = 0; i < 16; i += 1) {
+        const a = (i / 16) * Math.PI * 2;
         ctx.drawImage(sil, drawX + Math.cos(a) * r, drawY + Math.sin(a) * r, drawW, drawH);
       }
       ctx.restore();
     }
 
-    // Draw Subject with optional Drop Shadow
     ctx.save();
     if (settings.shadowEnabled && !settings.outlineEnabled) {
       ctx.shadowColor = settings.shadowColor;
@@ -341,7 +517,6 @@ async function renderCompositeBlob(cutoutBlob, settings) {
     ctx.drawImage(subjectCanvas, drawX, drawY, drawW, drawH);
     ctx.restore();
 
-    // Step 5: Encode (with optional exact Target KB binary search)
     const targetNum = Number(settings.targetKb);
     const effectiveFormat = settings.format === 'png' && targetNum > 0 ? 'webp' : settings.format;
     const mimeType =
@@ -375,25 +550,25 @@ async function renderCompositeBlob(cutoutBlob, settings) {
 }
 
 export default function BackgroundRemover() {
-  // Queue items: { id, file, name, originalUrl, originalSize, status, progress, cutoutBlob, refinedBlob, errorMsg }
+  // AI Mode: 'person' (MediaPipe + isnet hybrid) | 'object' (isnet HD) | 'fast' (isnet_fp16)
+  const [aiMode, setAiMode] = useState('person');
+
   const [items, setItems] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
 
-  // Preview state
   const [finalPreviewUrl, setFinalPreviewUrl] = useState('');
   const [finalSizeBytes, setFinalSizeBytes] = useState(0);
   const [finalDims, setFinalDims] = useState({ width: 0, height: 0 });
   const [showCompare, setShowCompare] = useState(true);
   const [sliderPos, setSliderPos] = useState(50);
 
-  // Sidebar Tabs: 'background' | 'refine' | 'adjust' | 'export'
   const [activeTab, setActiveTab] = useState('background');
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
 
-  // Manual Brush Refinement state
+  // Brush refinement
   const [isBrushMode, setIsBrushMode] = useState(false);
-  const [brushTool, setBrushTool] = useState('erase'); // 'erase' | 'restore'
+  const [brushTool, setBrushTool] = useState('erase');
   const [brushSize, setBrushSize] = useState(32);
   const [brushHistoryCount, setBrushHistoryCount] = useState({ undo: 0, redo: 0 });
   const brushCanvasRef = useRef(null);
@@ -402,7 +577,6 @@ export default function BackgroundRemover() {
   const brushRedoRef = useRef([]);
   const isPaintingRef = useRef(false);
 
-  // Actions
   const [isZipping, setIsZipping] = useState(false);
   const [copiedPng, setCopiedPng] = useState(false);
   const [toast, setToast] = useState(null);
@@ -429,7 +603,6 @@ export default function BackgroundRemover() {
     itemsRef.current = items;
   }, [items]);
 
-  // Cleanup all blob URLs on unmount
   useEffect(() => {
     return () => {
       itemsRef.current.forEach((it) => {
@@ -451,9 +624,6 @@ export default function BackgroundRemover() {
         showToast('Please select valid images (JPG, PNG, WebP).', 'error');
         return;
       }
-      if (valid.length < list.length) {
-        showToast('Non-image files were skipped.', 'error');
-      }
 
       const wrapped = valid.map((file) => ({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -461,6 +631,7 @@ export default function BackgroundRemover() {
         name: file.name || `pasted_${Date.now()}.png`,
         originalUrl: URL.createObjectURL(file),
         originalSize: file.size,
+        mode: aiMode,
         status: 'queued',
         progress: 0,
         cutoutBlob: null,
@@ -474,23 +645,23 @@ export default function BackgroundRemover() {
         return next;
       });
     },
-    [activeId, showToast]
+    [activeId, aiMode, showToast]
   );
 
-  // Global Ctrl+V paste image support
+  // Ctrl+V paste support
   useEffect(() => {
     const handlePaste = (e) => {
       const clipItems = e.clipboardData?.items;
       if (!clipItems) return;
-      const pastedFiles = [];
+      const pasted = [];
       for (let i = 0; i < clipItems.length; i += 1) {
         if (clipItems[i].type.startsWith('image/')) {
           const file = clipItems[i].getAsFile();
-          if (file) pastedFiles.push(file);
+          if (file) pasted.push(file);
         }
       }
-      if (pastedFiles.length > 0) {
-        addFiles(pastedFiles);
+      if (pasted.length > 0) {
+        addFiles(pasted);
         showToast('Image pasted from clipboard!');
       }
     };
@@ -505,6 +676,7 @@ export default function BackgroundRemover() {
 
     isWorkerRunningRef.current = true;
     const targetId = nextQueued.id;
+    const runMode = nextQueued.mode || aiMode;
 
     setItems((prev) =>
       prev.map((it) =>
@@ -512,17 +684,27 @@ export default function BackgroundRemover() {
       )
     );
 
+    const onProgress = (pct) => {
+      setItems((prev) =>
+        prev.map((it) => (it.id === targetId ? { ...it, progress: pct } : it))
+      );
+    };
+
     (async () => {
       try {
-        const resultBlob = await removeBackground(nextQueued.file, {
-          progress: (_key, current, total) => {
-            if (!total) return;
-            const pct = Math.min(99, Math.round((current / total) * 100));
-            setItems((prev) =>
-              prev.map((it) => (it.id === targetId ? { ...it, progress: pct } : it))
-            );
-          },
-        });
+        let resultBlob;
+        if (runMode === 'person') {
+          try {
+            resultBlob = await runPersonOnlyRemoval(nextQueued.file, onProgress);
+          } catch (mpErr) {
+            console.warn('MediaPipe fallback to isnet:', mpErr);
+            resultBlob = await runObjectRemoval(nextQueued.file, 'isnet', onProgress);
+          }
+        } else if (runMode === 'fast') {
+          resultBlob = await runObjectRemoval(nextQueued.file, 'isnet_fp16', onProgress);
+        } else {
+          resultBlob = await runObjectRemoval(nextQueued.file, 'isnet', onProgress);
+        }
 
         setItems((prev) =>
           prev.map((it) =>
@@ -547,7 +729,7 @@ export default function BackgroundRemover() {
                   ...it,
                   status: 'error',
                   progress: 0,
-                  errorMsg: 'Could not process this image. Try PNG or JPG.',
+                  errorMsg: 'Could not remove background. Try PNG or JPG.',
                 }
               : it
           )
@@ -556,10 +738,23 @@ export default function BackgroundRemover() {
         isWorkerRunningRef.current = false;
       }
     })();
-  }, [items]);
+  }, [items, aiMode]);
 
   const activeItem = items.find((it) => it.id === activeId) || items[0] || null;
   const activeCutoutBlob = activeItem?.refinedBlob || activeItem?.cutoutBlob || null;
+
+  // Switch AI mode & immediately reprocess active image
+  const handleSwitchAiMode = (newMode) => {
+    setAiMode(newMode);
+    if (!activeItem || isBrushMode) return;
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === activeItem.id
+          ? { ...it, mode: newMode, status: 'queued', progress: 0, refinedBlob: null, errorMsg: '' }
+          : it
+      )
+    );
+  };
 
   // Live composite preview
   useEffect(() => {
@@ -597,7 +792,7 @@ export default function BackgroundRemover() {
     };
   }, [activeItem, activeCutoutBlob, settings, isBrushMode]);
 
-  // ---------- MANUAL BRUSH REFINE MODE ----------
+  // Manual Brush Editor initialization
   useEffect(() => {
     if (!isBrushMode || !activeItem || !activeCutoutBlob) return;
     let cancelled = false;
@@ -638,6 +833,9 @@ export default function BackgroundRemover() {
       if (wCtx) {
         wCtx.clearRect(0, 0, w, h);
         wCtx.drawImage(cutImg, 0, 0, w, h);
+        if (settings.ghostCleanup > 0) {
+          cleanGhostAlpha(wCtx, w, h, settings.ghostCleanup);
+        }
         brushUndoRef.current = [wCtx.getImageData(0, 0, w, h)];
         brushRedoRef.current = [];
         setBrushHistoryCount({ undo: 0, redo: 0 });
@@ -647,7 +845,7 @@ export default function BackgroundRemover() {
     return () => {
       cancelled = true;
     };
-  }, [isBrushMode, activeItem, activeCutoutBlob]);
+  }, [isBrushMode, activeItem, activeCutoutBlob, settings.ghostCleanup]);
 
   const paintBrushAt = (e) => {
     const canvas = brushCanvasRef.current;
@@ -740,7 +938,7 @@ export default function BackgroundRemover() {
       setItems((prev) =>
         prev.map((it) => (it.id === activeItem.id ? { ...it, refinedBlob: blob } : it))
       );
-      showToast('Manual edge refinement applied!');
+      showToast('Manual cutout saved!');
     }
     setIsBrushMode(false);
   };
@@ -751,10 +949,9 @@ export default function BackgroundRemover() {
       prev.map((it) => (it.id === activeItem.id ? { ...it, refinedBlob: null } : it))
     );
     setIsBrushMode(false);
-    showToast('Reset to original AI cutout.');
+    showToast('Reset to AI cutout.');
   };
 
-  // ---------- FILE & EXPORT ACTIONS ----------
   const handleFileChange = (e) => {
     addFiles(e.target.files);
     e.target.value = '';
@@ -837,14 +1034,14 @@ export default function BackgroundRemover() {
         targetKb: '',
       });
       if (!blob || !navigator.clipboard?.write || typeof window.ClipboardItem === 'undefined') {
-        throw new Error('Clipboard image copy not supported in this browser.');
+        throw new Error('Unsupported');
       }
       await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
       setCopiedPng(true);
       showToast('Copied PNG to clipboard!');
       setTimeout(() => setCopiedPng(false), 2000);
     } catch {
-      showToast('Clipboard copy not supported here — use Download.', 'error');
+      showToast('Clipboard copy not supported — use Download.', 'error');
     }
   };
 
@@ -884,7 +1081,6 @@ export default function BackgroundRemover() {
     }
   };
 
-  // Ctrl+S shortcut
   useEffect(() => {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && finalPreviewUrl) {
@@ -904,7 +1100,7 @@ export default function BackgroundRemover() {
         <title>Remove Background from Image Online Free | MasterPdf</title>
         <meta
           name="description"
-          content="Remove image backgrounds automatically in your browser with AI. Refine edges with Erase/Restore brush, add colors, gradients, passport sizes, sticker outlines, and batch download as ZIP."
+          content="Remove image backgrounds automatically inside your browser with Person-Only AI and HD Object Cutout. Refine with Erase/Restore brush, add Passport sizes, sticker outlines, and batch ZIP download."
         />
         <link rel="canonical" href={PAGE_URL} key="canonical" />
       </Head>
@@ -912,16 +1108,43 @@ export default function BackgroundRemover() {
       <Navbar />
 
       <main className="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 pt-24 pb-14">
-        <div className="text-center mb-7">
+        <div className="text-center mb-6">
           <div className="inline-flex items-center gap-1.5 bg-red-100 text-[#E5322D] px-3.5 py-1 rounded-full text-xs font-bold mb-3">
-            <Sparkles size={14} /> 100% Automatic AI • Runs Locally in Browser
+            <Sparkles size={14} /> Dual-AI Studio • Person Portrait & HD Object Cutout
           </div>
           <h1 className="text-3xl sm:text-4xl font-black text-gray-900 mb-2 tracking-tight">
             Remove Background Studio
           </h1>
           <p className="text-sm sm:text-base text-gray-600 max-w-2xl mx-auto">
-            Upload, drop, or press <kbd className="px-1.5 py-0.5 bg-white border rounded text-xs font-bold">Ctrl+V</kbd> to paste images — auto-cutout, manual brush refine, passport sizes, sticker borders, and batch ZIP.
+            Upload, drop, or press{' '}
+            <kbd className="px-1.5 py-0.5 bg-white border rounded text-xs font-bold">Ctrl+V</kbd>{' '}
+            — <strong>Person Only</strong> mode removes cars & crowds automatically.
           </p>
+        </div>
+
+        {/* AI Subject Mode Switcher */}
+        <div className="flex flex-wrap justify-center gap-2 mb-6">
+          {[
+            { id: 'person', label: 'Person Only (Portrait)', icon: User },
+            { id: 'object', label: 'Any Object (HD)', icon: Box },
+            { id: 'fast', label: 'Fast Mode', icon: Sparkles },
+          ].map((m) => {
+            const Icon = m.icon;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => handleSwitchAiMode(m.id)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold border transition cursor-pointer ${
+                  aiMode === m.id
+                    ? 'bg-gray-900 text-white border-gray-900 shadow-sm'
+                    : 'bg-white text-gray-700 border-gray-200 hover:border-gray-400'
+                }`}
+              >
+                <Icon size={14} /> {m.label}
+              </button>
+            );
+          })}
         </div>
 
         <input
@@ -965,10 +1188,9 @@ export default function BackgroundRemover() {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* LEFT: Interactive Preview / Brush Canvas + Queue */}
+            {/* LEFT: Preview / Brush Canvas + Batch Queue */}
             <section className="lg:col-span-8 flex flex-col gap-4">
               <div className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-5 shadow-sm">
-                {/* Top Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-sm font-bold text-gray-900 truncate max-w-[180px] sm:max-w-xs">
@@ -1024,7 +1246,6 @@ export default function BackgroundRemover() {
                   </div>
                 </div>
 
-                {/* Brush Mode Quick Bar */}
                 {isBrushMode && (
                   <div className="mb-3 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
@@ -1068,7 +1289,6 @@ export default function BackgroundRemover() {
                         onClick={handleBrushUndo}
                         disabled={brushHistoryCount.undo === 0}
                         className="p-1.5 bg-white border rounded-lg disabled:opacity-40 cursor-pointer"
-                        title="Undo stroke"
                       >
                         <Undo2 size={15} />
                       </button>
@@ -1077,7 +1297,6 @@ export default function BackgroundRemover() {
                         onClick={handleBrushRedo}
                         disabled={brushHistoryCount.redo === 0}
                         className="p-1.5 bg-white border rounded-lg disabled:opacity-40 cursor-pointer"
-                        title="Redo stroke"
                       >
                         <Redo2 size={15} />
                       </button>
@@ -1099,7 +1318,6 @@ export default function BackgroundRemover() {
                   </div>
                 )}
 
-                {/* Main Canvas Stage */}
                 <div
                   className="relative w-full h-[380px] sm:h-[460px] rounded-xl overflow-hidden border border-gray-200 flex items-center justify-center bg-gray-50"
                   style={activeItem?.status === 'done' ? CHECKERBOARD_STYLE : undefined}
@@ -1119,7 +1337,7 @@ export default function BackgroundRemover() {
                         />
                       </div>
                       <p className="text-[11px] text-gray-500 mt-2">
-                        100% local AI — your photo never leaves your device.
+                        Mode: {activeItem.mode === 'person' ? 'Person Only (Portrait)' : activeItem.mode === 'fast' ? 'Fast' : 'Any Object HD'}
                       </p>
                     </div>
                   ) : activeItem?.status === 'error' ? (
@@ -1204,7 +1422,6 @@ export default function BackgroundRemover() {
                   ) : null}
                 </div>
 
-                {/* Batch Queue Strip */}
                 {items.length > 1 && (
                   <div className="mt-4 pt-3 border-t border-gray-100 flex gap-2.5 overflow-x-auto pb-1">
                     {items.map((it) => (
@@ -1258,9 +1475,8 @@ export default function BackgroundRemover() {
               </div>
             </section>
 
-            {/* RIGHT: Organized 4-Tab Pro Studio Sidebar */}
+            {/* RIGHT: 4-Tab Pro Studio Sidebar */}
             <aside className="lg:col-span-4 bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-              {/* Tab Bar */}
               <div className="grid grid-cols-4 border-b border-gray-200 bg-gray-50 text-[11px] font-bold">
                 {[
                   { id: 'background', label: 'BG', icon: Palette },
@@ -1288,7 +1504,6 @@ export default function BackgroundRemover() {
               </div>
 
               <div className="p-5 space-y-5">
-                {/* TAB 1: BACKGROUND */}
                 {activeTab === 'background' && (
                   <div className="space-y-4">
                     <div className="grid grid-cols-3 gap-2">
@@ -1468,13 +1683,33 @@ export default function BackgroundRemover() {
                   </div>
                 )}
 
-                {/* TAB 2: REFINE & TRANSFORM */}
                 {activeTab === 'refine' && (
                   <div className="space-y-4 text-xs">
+                    {/* Ghost / Haze Cleanup Slider */}
+                    <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl space-y-2">
+                      <div className="flex justify-between font-bold text-amber-950">
+                        <span>Ghost / Haze Cleanup</span>
+                        <span>{settings.ghostCleanup}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="220"
+                        value={settings.ghostCleanup}
+                        onChange={(e) =>
+                          updateSettings({ ghostCleanup: Number(e.target.value) })
+                        }
+                        className="w-full accent-amber-600"
+                      />
+                      <p className="text-[10px] text-amber-800">
+                        Increase to wipe faded shadows or leftover background haze.
+                      </p>
+                    </div>
+
                     <div className="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl space-y-2.5">
                       <p className="font-bold text-indigo-950">Manual Cutout Brush</p>
                       <p className="text-[11px] text-indigo-800">
-                        Erase leftover background spots or restore missing parts of the subject.
+                        Erase leftover background objects or restore missed hair/edges.
                       </p>
                       <div className="flex gap-2">
                         <button
@@ -1569,10 +1804,8 @@ export default function BackgroundRemover() {
                   </div>
                 )}
 
-                {/* TAB 3: EFFECTS & COLOR MATCH */}
                 {activeTab === 'adjust' && (
                   <div className="space-y-4 text-xs">
-                    {/* Sticker Border */}
                     <div className="p-3 bg-gray-50 border rounded-xl space-y-2.5">
                       <label className="flex items-center justify-between font-bold text-gray-800 cursor-pointer">
                         <span>Sticker Outline Border</span>
@@ -1612,7 +1845,6 @@ export default function BackgroundRemover() {
                       )}
                     </div>
 
-                    {/* Drop Shadow */}
                     <div className="p-3 bg-gray-50 border rounded-xl space-y-2.5">
                       <label className="flex items-center justify-between font-bold text-gray-800 cursor-pointer">
                         <span>Drop Shadow</span>
@@ -1626,32 +1858,29 @@ export default function BackgroundRemover() {
                         />
                       </label>
                       {settings.shadowEnabled && (
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="color"
-                              value={settings.shadowColor}
-                              onChange={(e) =>
-                                updateSettings({ shadowColor: e.target.value })
-                              }
-                              className="w-8 h-7 border rounded cursor-pointer"
-                            />
-                            <input
-                              type="range"
-                              min="2"
-                              max="60"
-                              value={settings.shadowBlur}
-                              onChange={(e) =>
-                                updateSettings({ shadowBlur: Number(e.target.value) })
-                              }
-                              className="flex-1 accent-[#E5322D]"
-                            />
-                          </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={settings.shadowColor}
+                            onChange={(e) =>
+                              updateSettings({ shadowColor: e.target.value })
+                            }
+                            className="w-8 h-7 border rounded cursor-pointer"
+                          />
+                          <input
+                            type="range"
+                            min="2"
+                            max="60"
+                            value={settings.shadowBlur}
+                            onChange={(e) =>
+                              updateSettings({ shadowBlur: Number(e.target.value) })
+                            }
+                            className="flex-1 accent-[#E5322D]"
+                          />
                         </div>
                       )}
                     </div>
 
-                    {/* Soften Edges */}
                     <label className="flex items-center justify-between p-2.5 bg-gray-50 border rounded-lg font-bold cursor-pointer">
                       <span>Soften / Feather Edges</span>
                       <input
@@ -1664,7 +1893,6 @@ export default function BackgroundRemover() {
                       />
                     </label>
 
-                    {/* Subject Color Match */}
                     <div className="border-t pt-3 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-gray-700 inline-flex items-center gap-1">
@@ -1710,7 +1938,6 @@ export default function BackgroundRemover() {
                   </div>
                 )}
 
-                {/* TAB 4: EXPORT & SIZE PRESETS */}
                 {activeTab === 'export' && (
                   <div className="space-y-4 text-xs">
                     <div>
@@ -1836,7 +2063,6 @@ export default function BackgroundRemover() {
                   </div>
                 )}
 
-                {/* Primary Download / Copy / Batch ZIP Footer */}
                 <div className="border-t border-gray-100 pt-4 space-y-2.5">
                   <div className="flex gap-2">
                     <button
@@ -1854,7 +2080,11 @@ export default function BackgroundRemover() {
                       title="Copy transparent PNG to clipboard"
                       className="px-4 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 text-gray-800 font-bold rounded-xl transition inline-flex items-center justify-center cursor-pointer"
                     >
-                      {copiedPng ? <Check size={18} className="text-green-600" /> : <Copy size={18} />}
+                      {copiedPng ? (
+                        <Check size={18} className="text-green-600" />
+                      ) : (
+                        <Copy size={18} />
+                      )}
                     </button>
                   </div>
 
