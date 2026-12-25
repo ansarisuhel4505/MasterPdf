@@ -1,4 +1,5 @@
 import '@/styles/globals.css';
+import { useEffect } from 'react';
 import Head from 'next/head';
 import { SessionProvider } from 'next-auth/react';
 import { ThemeProvider } from 'next-themes';
@@ -24,6 +25,19 @@ export default function MyApp({
   const isErrorPage = ERROR_ROUTES.has(router.pathname);
   const canonicalUrl = isErrorPage ? null : getCanonicalUrl(router.asPath);
 
+  // Register offline-first PWA Service Worker
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      process.env.NODE_ENV === 'production'
+    ) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {
+        // Ignore registration errors in restricted contexts
+      });
+    }
+  }, []);
+
   return (
     <SessionProvider session={session}>
       <ThemeProvider
@@ -37,10 +51,13 @@ export default function MyApp({
             content="width=device-width, initial-scale=1"
             key="viewport"
           />
+          <link rel="manifest" href="/manifest.json" />
           <link rel="icon" href="/favicon.ico" sizes="any" />
           <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
           <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
           <meta name="theme-color" content="#E5322D" />
+          <meta name="apple-mobile-web-app-capable" content="yes" />
+          <meta name="apple-mobile-web-app-title" content="MasterPdf" />
           {canonicalUrl && (
             <link rel="canonical" href={canonicalUrl} key="canonical" />
           )}
