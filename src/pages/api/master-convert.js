@@ -624,12 +624,14 @@ export default async function handler(req, res) {
     'ai-doc-chat',
     'ai-redact-detect',
     'pdf-to-markdown',
+    'ai-study-pack',
   ]);
   const REUSE_INPUT_BLOB_ACTIONS = new Set([
     'ai-summarizer',
     'translate-pdf',
     'ai-doc-chat',
     'redact-pdf',
+    'ai-study-pack',
   ]);
 
   if (isRateLimited(getClientIp(req), AI_ACTIONS.has(action))) {
@@ -1746,7 +1748,8 @@ ${text}`;
       action === 'translate-pdf' ||
       action === 'ai-compare' ||
       action === 'pdf-to-enterprise-md' ||
-      action === 'ai-doc-chat'
+      action === 'ai-doc-chat' ||
+      action === 'ai-study-pack'
     ) {
       if (!process.env.GROQ_API_KEY) {
         return res.status(503).json({ error: 'GROQ_API_KEY is missing on the server.' });
@@ -1891,6 +1894,99 @@ ${text}`;
           `Answer the question strictly using the document below.${replyLang}\nQuestion: ${question}\n\nDocument:\n${combinedText}`,
           { temperature: 0.3, maxCompletionTokens: 2048, reasoningEffort: 'low' }
         );
+      } else if (action === 'ai-study-pack') {
+        const studyMode = String(options.studyMode || 'notes').toLowerCase();
+        const langNote = options.language ? ` Write in ${options.language}.` : '';
+
+        if (studyMode === 'flashcards') {
+          const count = Math.min(15, Math.max(4, Number(options.count) || 8));
+          const prompt = `Create ${count} high-yield study flashcards from the document below.${langNote}
+Return ONLY a valid JSON array with no markdown or extra text:
+[{"front": "Concise question or term", "back": "Clear, exam-ready answer"}]
+
+Document:
+${combinedText}`;
+          const raw = await callGroqChat(prompt, {
+            temperature: 0.3,
+            maxCompletionTokens: 4096,
+            reasoningEffort: 'low',
+          });
+          let flashcards = [];
+          try {
+            const parsed = parseJsonLoose(raw);
+            if (Array.isArray(parsed)) {
+              flashcards = parsed
+                .filter((c) => c && typeof c.front === 'string' && typeof c.back === 'string')
+                .slice(0, 15);
+            }
+          } catch {
+            flashcards = [];
+          }
+          if (flashcards.length === 0) {
+            return res.status(502).json({ error: 'Could not generate structured flashcards. Please retry.' });
+          }
+          return res.status(200).json({ success: true, flashcards });
+        }
+
+        if (studyMode === 'quiz') {
+          const count = Math.min(12, Math.max(3, Number(options.count) || 6));
+          const prompt = `Create ${count} exam-style multiple-choice questions (MCQs) strictly from the document below.${langNote}
+Return ONLY a valid JSON array with no markdown or extra text:
+[{"question": "...", "options": ["Option A", "Option B", "Option C", "Option D"], "answerIndex": 0, "explanation": "Short reason why this option is correct"}]
+
+Document:
+${combinedText}`;
+          const raw = await callGroqChat(prompt, {
+            temperature: 0.3,
+            maxCompletionTokens: 4096,
+            reasoningEffort: 'low',
+          });
+          let quiz = [];
+          try {
+            const parsed = parseJsonLoose(raw);
+            if (Array.isArray(parsed)) {
+              quiz = parsed
+                .filter(
+                  (q) =>
+                    q &&
+                    typeof q.question === 'string' &&
+                    Array.isArray(q.options) &&
+                    q.options.length >= 2 &&
+                    Number.isInteger(q.answerIndex)
+                )
+                .map((q) => ({
+                  question: q.question,
+                  options: q.options.slice(0, 4).map(String),
+                  answerIndex: Math.min(q.options.length - 1, Math.max(0, q.answerIndex)),
+                  explanation: typeof q.explanation === 'string' ? q.explanation : '',
+                }))
+                .slice(0, 12);
+            }
+          } catch {
+            quiz = [];
+          }
+          if (quiz.length === 0) {
+            return res.status(502).json({ error: 'Could not generate structured MCQ quiz. Please retry.' });
+          }
+          return res.status(200).json({ success: true, quiz });
+        }
+
+        // Default: structured exam revision notes
+        const prompt = `Create comprehensive, exam-ready revision notes from the document below.${langNote}
+Structure clearly with:
+1. Core Concepts & Definitions
+2. Key Formulas / Rules / Dates / Facts (if present)
+3. Important Takeaways & Common Exam Points
+4. 3-Line Quick Recap
+
+Document:
+${combinedText}`;
+        textResult = await callGroqChat(prompt, {
+          temperature: 0.3,
+          maxCompletionTokens: 4096,
+          reasoningEffort: 'low',
+        });
+        return res.status(200).json({ success: true, textResult });
       }
 
       const meta = {};
