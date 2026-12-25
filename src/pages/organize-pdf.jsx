@@ -31,7 +31,7 @@ useEffect(() => {
   });
   // eslint-disable-next-line react-hooks/exhaustive-deps
 }, [router.isReady, router.query.chain]);
-```[cite: 71]
+
   const [file, setFile] = useState(null);
   const [pdfUrl, setPdfUrl] = useState(null); 
   const [pages, setPages] = useState([]); 
