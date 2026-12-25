@@ -3,17 +3,22 @@ import Head from 'next/head';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { upload } from '@vercel/blob/client';
-import { Document, Page, pdfjs } from 'react-pdf';
+import dynamic from 'next/dynamic';
 import {
   UploadCloud, FileText, X, ArrowRight, Settings, Trash2,
   Plus, ChevronDown, ChevronUp, History, Sun, Moon, Lock, Palette,
   Combine, Split, Cloud, Mail, Share2, Download, SlidersHorizontal, Type,
   ScanText, CheckCircle2, Loader2
 } from 'lucide-react';
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
 
-pdfjs.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.js`;
+const Document = dynamic(
+  () => import('react-pdf').then((mod) => mod.Document),
+  { ssr: false }
+);
+const Page = dynamic(
+  () => import('react-pdf').then((mod) => mod.Page),
+  { ssr: false }
+);
 
 const TOOL_TITLE = "PDF to PowerPoint Converter";
 const TOOL_DESC = "Convert PDF files into editable PPTX/PPT slideshows with advanced options.";
@@ -70,7 +75,8 @@ const translations = {
     layoutPreserve: "Preserve Layout",
     outputFormat: "Output Format",
     aspectRatio: "Aspect Ratio",
-    slideSize: "Slide Size"
+    slideSize: "Slide Size",
+    darkMode: "Dark Mode"
   },
   hi: {
     drag: "PDF फ़ाइलें यहाँ खींचें और छोड़ें",
@@ -119,7 +125,8 @@ const translations = {
     layoutPreserve: "लेआउट संरक्षित करें",
     outputFormat: "आउटपुट फॉर्मेट",
     aspectRatio: "आस्पेक्ट रेशियो",
-    slideSize: "स्लाइड साइज़"
+    slideSize: "स्लाइड साइज़",
+    darkMode: "डार्क मोड"
   }
 };
 
@@ -155,6 +162,8 @@ export default function PdfToPowerpoint() {
   const [toast, setToast] = useState(null);
   const [shareLink, setShareLink] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [workerReady, setWorkerReady] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const fileInputRef = useRef(null);
   const dragCounter = useRef(0);
 
@@ -300,7 +309,7 @@ export default function PdfToPowerpoint() {
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            window.URL.revokeObjectURL(url);
+            setTimeout(() => window.URL.revokeObjectURL(url), 1500);
           }
           setShareLink(data.downloadUrls[0]);
         } else if (data.downloadUrl) {
@@ -313,7 +322,7 @@ export default function PdfToPowerpoint() {
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
-          window.URL.revokeObjectURL(url);
+          setTimeout(() => window.URL.revokeObjectURL(url), 1500);
           setShareLink(data.downloadUrl);
         }
 
@@ -356,15 +365,46 @@ export default function PdfToPowerpoint() {
     return pages;
   };
 
-  // History
+  // Configure PDF.js v9 .mjs worker strictly on client
   useEffect(() => {
-    const saved = localStorage.getItem('masterpdf_history_ppt');
-    if (saved) setHistory(JSON.parse(saved));
+    let active = true;
+    import('react-pdf')
+      .then(({ pdfjs }) => {
+        if (!active || !pdfjs?.GlobalWorkerOptions) return;
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+        setWorkerReady(true);
+      })
+      .catch(() => {
+        if (active) setWorkerReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // History (safe JSON.parse + prevents mount overwrite)
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('masterpdf_history_ppt');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setHistory(parsed);
+      }
+    } catch {
+      // Ignore malformed storage
+    } finally {
+      setHistoryLoaded(true);
+    }
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('masterpdf_history_ppt', JSON.stringify(history));
-  }, [history]);
+    if (!historyLoaded) return;
+    try {
+      localStorage.setItem('masterpdf_history_ppt', JSON.stringify(history));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [history, historyLoaded]);
 
   const clearHistory = () => {
     setHistory([]);
@@ -428,7 +468,7 @@ export default function PdfToPowerpoint() {
 
     return (
       <div className="w-full">
-        {fileUrl && (
+        {workerReady && fileUrl && (
           <Document file={fileUrl} onLoadSuccess={onDocumentLoadSuccess} className="w-full">
             {numPages && Array.from(new Array(numPages), (el, index) => (
               <div key={index} className="mb-3">
