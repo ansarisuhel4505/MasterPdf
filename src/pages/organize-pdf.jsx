@@ -1,18 +1,22 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
+import dynamic from 'next/dynamic';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { PDFDocument, degrees } from 'pdf-lib';
-import { Document, Page, pdfjs } from 'react-pdf';
 import { 
   UploadCloud, Trash2, ArrowUp, ArrowDown, RotateCcw, RotateCw, 
   Layers, FileOutput, Undo2, X, Settings, ChevronDown, FilePlus, RefreshCw
 } from 'lucide-react';
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
 
-// 🔥 100% WORKING WORKER FOR VERSION 9 🔥
-pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+const Document = dynamic(
+  () => import('react-pdf').then((mod) => mod.Document),
+  { ssr: false }
+);
+const Page = dynamic(
+  () => import('react-pdf').then((mod) => mod.Page),
+  { ssr: false }
+);
 
 export default function OrganizePdf() {
   const [file, setFile] = useState(null);
@@ -23,10 +27,46 @@ export default function OrganizePdf() {
   const [history, setHistory] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [renderError, setRenderError] = useState(false);
-  const [uploadedFiles, setUploadedFiles] = useState([]); 
+  const [uploadedFiles, setUploadedFiles] = useState([]);
+  const [workerReady, setWorkerReady] = useState(false);
+  const pdfUrlRef = useRef(null);
+  const uploadedFilesRef = useRef([]);
+
+  useEffect(() => {
+    let active = true;
+    import('react-pdf')
+      .then(({ pdfjs }) => {
+        if (!active || !pdfjs?.GlobalWorkerOptions) return;
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+        setWorkerReady(true);
+      })
+      .catch(() => {
+        if (active) setWorkerReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    pdfUrlRef.current = pdfUrl;
+  }, [pdfUrl]);
+
+  useEffect(() => {
+    uploadedFilesRef.current = uploadedFiles;
+  }, [uploadedFiles]);
+
+  useEffect(() => {
+    return () => {
+      if (pdfUrlRef.current) URL.revokeObjectURL(pdfUrlRef.current);
+      uploadedFilesRef.current.forEach((u) => {
+        if (u?.previewUrl) URL.revokeObjectURL(u.previewUrl);
+      });
+    };
+  }, []);
 
   const pushHistory = (newPages) => {
-    setHistory(prev => [prev, pages].slice(-20));
+    setHistory((prev) => [...prev, pages].slice(-20));
     setPages(newPages);
   };
 
@@ -76,6 +116,10 @@ export default function OrganizePdf() {
   };
 
   const removeFile = () => {
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    uploadedFiles.forEach((u) => {
+      if (u?.previewUrl) URL.revokeObjectURL(u.previewUrl);
+    });
     setFile(null);
     setPdfUrl(null);
     setPages([]);
@@ -149,10 +193,14 @@ export default function OrganizePdf() {
       copiedPages.forEach(page => newPdf.addPage(page));
       const pdfBytes = await newPdf.save();
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      const outUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
+      link.href = outUrl;
       link.download = `Extracted_${file.name}`;
+      document.body.appendChild(link);
       link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(outUrl), 1500);
     } catch (error) {
       console.error("Extract Error:", error);
       alert("Failed to extract pages.");
@@ -291,10 +339,14 @@ export default function OrganizePdf() {
       
       const pdfBytes = await newPdf.save();
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+      const outUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
+      link.href = outUrl;
       link.download = `Organized_${file.name}`;
+      document.body.appendChild(link);
       link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(outUrl), 1500);
       
     } catch (error) {
       console.error("Error generating PDF:", error);
@@ -372,7 +424,7 @@ export default function OrganizePdf() {
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5">
                     {/* Source Document for Original Pages */}
-                    <Document file={pdfUrl} onLoadError={() => setRenderError(true)} className="hidden" />
+                    {workerReady && pdfUrl && <Document file={pdfUrl} onLoadError={() => setRenderError(true)} className="hidden" />}
                     
                     {pages.map((pageData, index) => (
                       <div 
@@ -386,7 +438,7 @@ export default function OrganizePdf() {
                       >
                         <div className="shadow-sm rounded bg-white overflow-hidden flex items-center justify-center w-full aspect-[1/1.414] border border-gray-200 relative">
                           
-                          {pageData.type === 'source' && (
+                          {pageData.type === 'source' && workerReady && pdfUrl && (
                             <Document file={pdfUrl}>
                               <Page 
                                 pageNumber={pageData.sourceIndex + 1} 
@@ -411,7 +463,7 @@ export default function OrganizePdf() {
                                return <img src={uploaded.previewUrl} alt="Uploaded" className="max-w-full max-h-full object-contain p-2" />;
                              }
                              
-                             if (uploaded.type === 'pdf') {
+                             if (uploaded.type === 'pdf' && workerReady) {
                                return (
                                  <Document file={uploaded.previewUrl}>
                                    <Page 
