@@ -1,40 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/pages/api-reference/create-next-app).
+# MasterPdf — Free Online PDF, OCR & AI Document Suite
 
-## Getting Started
+**Live App:** [https://pdftools.suhelansari.tech](https://pdftools.suhelansari.tech)
 
-First, run the development server:
+MasterPdf is a fast, free, and privacy-focused web application offering **33+ PDF, Office conversion, OCR, image, and AI document tools** in one place — built with Next.js, PDF-lib, React-PDF, and Vercel Blob.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+---
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Key Highlights
 
-You can start editing the page by modifying `pages/index.js`. The page auto-updates as you edit the file.
+- **Hybrid Privacy Architecture:** Everyday tools (Split, Rotate, Organize, Crop, Edit, Sign, Watermark, Page Numbers, PDF Forms, Background Remover, and Exam Kit) run **100% locally in your browser**. Cloud-assisted conversions use HTTPS with automatic temporary file cleanup.
+- **Indian Govt Exam & Form Kit (`/exam-form-kit`):** 1-click presets for **GATE, UPSC, SSC, NEET, Indian Passport, and PAN** photos & signatures, exact target-KB compression, Self-Attested stamp maker, and marksheet-to-PDF builder.
+- **AI Study Pack (`/ai-summarizer`):** Generate summaries, structured **Exam Revision Notes**, interactive **Flashcards**, **MCQ Quizzes**, and ask follow-up questions on any PDF.
+- **1-Click Tool Chaining:** Pass your output PDF directly from one tool to the next (e.g., *Compress → Sign → Protect*) via client-side IndexedDB with zero re-uploads.
+- **Global `Ctrl+K` Command Palette:** Jump to any tool instantly using keyboard shortcuts.
+- **Installable PWA:** Works offline for local browser tools and can be installed on mobile or desktop.
 
-[API routes](https://nextjs.org/docs/pages/building-your-application/routing/api-routes) can be accessed on [http://localhost:3000/api/hello](http://localhost:3000/api/hello). This endpoint can be edited in `pages/api/hello.js`.
+---
 
-The `pages/api` directory is mapped to `/api/*`. Files in this directory are treated as [API routes](https://nextjs.org/docs/pages/building-your-application/routing/api-routes) instead of React pages.
+## Available Tools (33+)
 
-This project uses [`next/font`](https://nextjs.org/docs/pages/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Category | Tools |
+| :--- | :--- |
+| **Organize & Optimize** | Merge PDF, Split PDF, Organize PDF, Rotate PDF, Compress PDF, Repair PDF, OCR PDF (PDF + Images) |
+| **Convert to / from PDF** | Word to PDF, PDF to Word, Excel to PDF, PDF to Excel, PowerPoint to PDF, PDF to PowerPoint, JPG to PDF, PDF to JPG, HTML to PDF, PDF to PDF/A, PDF to Markdown |
+| **Edit & Security** | Edit PDF (Click-to-Edit Text), Crop PDF, Sign PDF, Watermark, Page Numbers, PDF Forms, Protect PDF, Unlock PDF, Redact PDF (AI PII Detect), Compare PDF |
+| **AI & Workflows** | AI Summarizer & Study Pack, Translate PDF, Scan to PDF, AI Background Remover, Indian Govt Exam & Form Kit |
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## Tech Stack
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn-pages-router) - an interactive Next.js tutorial.
+- **Framework:** Next.js (Pages Router), React, Tailwind CSS
+- **Client-Side Processing:** `pdf-lib`, `react-pdf`, `tesseract.js`, `@imgly/background-removal`, `@mediapipe/tasks-vision`, IndexedDB
+- **Cloud & AI:** Vercel Blob, ConvertAPI, Groq API, NextAuth (Google OAuth)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+---
 
-## Deploy on Vercel
+## Developer
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/pages/building-your-application/deploying) for more details.
+Built by **Suhel Ansari**
+- Portfolio: [suhelansari.tech](https://suhelansari.tech)
+- LinkedIn: [linkedin.com/in/suhelansari-recgonda](https://www.linkedin.com/in/suhelansari-recgonda/)
+- GitHub: [github.com/ansarisuhel4505](https://github.com/ansarisuhel4505)
