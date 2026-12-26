@@ -1,20 +1,24 @@
 import React, { useState } from 'react';
 import Head from 'next/head';
+import dynamic from 'next/dynamic';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { PDFDocument, degrees } from 'pdf-lib';
-import { Document, Page, pdfjs } from 'react-pdf';
+const Document = dynamic(() => import('react-pdf').then((m) => m.Document), { ssr: false });
+const Page = dynamic(() => import('react-pdf').then((m) => m.Page), { ssr: false });
 import JSZip from 'jszip';
 import { 
   UploadCloud, X, RotateCw, RotateCcw, Settings, 
   ArrowRight
 } from 'lucide-react';
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
 
 // 🔥 SAFE WORKER REGISTRATION FOR NEXT.JS 🔥
 if (typeof window !== 'undefined') {
-  pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+  import('react-pdf').then(({ pdfjs }) => {
+    if (pdfjs?.GlobalWorkerOptions) {
+      pdfjs.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+    }
+  }).catch(() => {});
 }
 
 export default function RotatePdf() {
