@@ -14,7 +14,7 @@ import {
 async function getClientPdfJs() {
   const { pdfjs } = await import('react-pdf');
   if (pdfjs?.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
-    pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version || '4.4.168'}/build/pdf.worker.min.mjs`;
+    pdfjs.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version || '4.4.168'}/build/pdf.worker.min.mjs`;
   }
   return pdfjs;
 }
@@ -31,7 +31,10 @@ const PageThumbnail = ({ page, zoomLevel, removePage }) => {
             className="w-full h-full object-contain pointer-events-none" 
           />
         ) : (
-          <Loader2 size={16} className="animate-spin text-gray-400" />
+          <div className="flex flex-col items-center justify-center text-gray-400">
+            <FileText size={28} />
+            <span className="text-[10px] mt-1">Page {page.pageNumber}</span>
+          </div>
         )}
       </div>
       <div className="flex justify-between items-center mt-2 border-t pt-2">
@@ -106,41 +109,49 @@ export default function PdfToWord() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.isReady, router.query.chain]);
 
-  // FAST BASE64 THUMBNAIL EXTRACTOR (Memory Safe)
+  // FAST BASE64 THUMBNAIL EXTRACTOR (with pdf-lib fallback so file selection never fails)
   const extractPagesFromPDF = async (file, sourceId) => {
     const arrayBuffer = await file.arrayBuffer();
-    
-    // .slice(0) is used to prevent pdfjs from detaching our original buffer
-    const uint8Array = new Uint8Array(arrayBuffer.slice(0)); 
-    
-    const pdfjs = await getClientPdfJs();
-    const pdfJsDoc = await pdfjs.getDocument({ data: uint8Array }).promise;
-    const totalPages = pdfJsDoc.numPages; 
-    
-    const newPages = [];
-    
-    for (let i = 1; i <= totalPages; i++) {
-      const page = await pdfJsDoc.getPage(i);
-      const viewport = page.getViewport({ scale: 0.5 }); 
-      
-      const canvas = document.createElement('canvas');
-      const context = canvas.getContext('2d');
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      
-      await page.render({ canvasContext: context, viewport }).promise;
-      const thumbnailUrl = canvas.toDataURL('image/jpeg', 0.8);
 
-      newPages.push({
-        id: `page-${sourceId}-${i - 1}`,
+    try {
+      const uint8Array = new Uint8Array(arrayBuffer.slice(0));
+      const pdfjs = await getClientPdfJs();
+      const pdfJsDoc = await pdfjs.getDocument({ data: uint8Array }).promise;
+      const totalPages = pdfJsDoc.numPages;
+      const newPages = [];
+
+      for (let i = 1; i <= totalPages; i++) {
+        const page = await pdfJsDoc.getPage(i);
+        const viewport = page.getViewport({ scale: 0.5 });
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+
+        await page.render({ canvasContext: context, viewport }).promise;
+        newPages.push({
+          id: `page-${sourceId}-${i - 1}`,
+          sourceId,
+          sourceFileName: file.name,
+          pageNumber: i,
+          thumbnail: canvas.toDataURL('image/jpeg', 0.8),
+          file,
+        });
+      }
+      return newPages;
+    } catch (pdfjsErr) {
+      console.warn('PDF.js thumbnail fallback:', pdfjsErr);
+      const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+      const totalPages = pdfDoc.getPageCount();
+      return Array.from({ length: totalPages }, (_, idx) => ({
+        id: `page-${sourceId}-${idx}`,
         sourceId,
         sourceFileName: file.name,
-        pageNumber: i,
-        thumbnail: thumbnailUrl, 
-        file: file 
-      });
+        pageNumber: idx + 1,
+        thumbnail: null,
+        file,
+      }));
     }
-    return newPages;
   };
 
   const handleFileChange = async (e) => {
