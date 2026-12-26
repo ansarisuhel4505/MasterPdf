@@ -106,7 +106,7 @@ useEffect(() => {
     import('react-pdf')
       .then(({ pdfjs }) => {
         if (!active) return;
-        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
         setWorkerReady(true);
       })
       .catch(() => {
