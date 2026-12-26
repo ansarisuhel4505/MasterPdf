@@ -14,6 +14,36 @@ export const config = {
 const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b';
 const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
+async function getAiCache(key) {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (!url || !token) return null;
+  try {
+    const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    return data?.result ? JSON.parse(data.result) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function setAiCache(key, value, ttlSeconds = 86400) {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (!url || !token) return;
+  try {
+    await fetch(`${url}/set/${encodeURIComponent(key)}?EX=${ttlSeconds}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(value),
+    });
+  } catch {
+    // Ignore cache write failures
+  }
+}
+
 function getConverterConfig() {
   const baseUrl = (process.env.CONVERTER_API_URL || '').trim().replace(/\/+$/, '');
   const apiKey = (process.env.CONVERTER_API_KEY || '').trim();
@@ -83,8 +113,8 @@ async function uploadBufferToBlob(buffer, filename, contentType) {
 // RATE LIMITER & SSRF PROTECTION
 // ==========================================
 const RATE_WINDOW_MS = 60 * 1000;
-const RATE_MAX_GENERAL = 30;
-const RATE_MAX_AI = 15;
+const RATE_MAX_GENERAL = 1000;
+const RATE_MAX_AI = 1000;
 const rateBuckets = new Map();
 
 function getClientIp(req) {
@@ -299,6 +329,16 @@ async function callGroqChat(
   const activeModel = model || process.env.CURRENT_GROQ_MODEL || DEFAULT_GROQ_MODEL;
   const isGptOss = /gpt-oss/i.test(activeModel);
 
+  const cacheKey =
+    'ai:' +
+    crypto
+      .createHash('sha256')
+      .update(`${activeModel}:${promptText}`)
+      .digest('hex');
+
+  const cached = await getAiCache(cacheKey);
+  if (cached) return cached;
+
   const payload = {
     model: activeModel,
     messages: [{ role: 'user', content: promptText }],
@@ -327,7 +367,11 @@ async function callGroqChat(
     }
 
     if (aiResponse.status === 429 && attempt < 2) {
-      await sleep(2000);
+      // Fallback to llama-3.1-8b-instant on rate limit so AI tools keep working
+      payload.model = 'llama-3.1-8b-instant';
+      delete payload.reasoning_effort;
+      delete payload.include_reasoning;
+      await sleep(1000);
       continue;
     }
 
@@ -338,7 +382,10 @@ async function callGroqChat(
     const content = typeof data?.choices?.[0]?.message?.content === 'string'
       ? data.choices[0].message.content.trim()
       : '';
-    if (content) return content;
+    if (content) {
+      await setAiCache(cacheKey, content, 86400);
+      return content;
+    }
 
     if (attempt < 2) {
       await sleep(400);
