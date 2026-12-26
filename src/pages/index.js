@@ -47,84 +47,54 @@ const SITE_URL = 'https://pdftools.suhelansari.tech';
 
 const THEME_STYLES = {
   red: {
-    icon3d:
-      'from-rose-500 via-red-500 to-rose-700 shadow-[0_6px_0_#881337,0_12px_24px_rgba(244,63,94,0.45)]',
-    topBar: 'from-rose-500 via-red-400 to-orange-400',
-    glowRgba: 'rgba(244, 63, 94, 0.24)',
-    borderHover: 'hover:border-rose-400/60',
-    badgeText: 'text-rose-300',
+    iconWrap: 'bg-rose-50 text-rose-600 ring-rose-200/70 group-hover:bg-rose-600 group-hover:text-white',
+    topBar: 'from-rose-500 to-red-500',
+    hoverBorder: 'hover:border-rose-200 hover:shadow-rose-500/10',
   },
   orange: {
-    icon3d:
-      'from-orange-400 via-orange-500 to-amber-700 shadow-[0_6px_0_#9a3412,0_12px_24px_rgba(249,115,22,0.45)]',
-    topBar: 'from-orange-400 via-amber-400 to-yellow-400',
-    glowRgba: 'rgba(249, 115, 22, 0.24)',
-    borderHover: 'hover:border-orange-400/60',
-    badgeText: 'text-orange-300',
+    iconWrap: 'bg-orange-50 text-orange-600 ring-orange-200/70 group-hover:bg-orange-500 group-hover:text-white',
+    topBar: 'from-orange-400 to-amber-500',
+    hoverBorder: 'hover:border-orange-200 hover:shadow-orange-500/10',
   },
   green: {
-    icon3d:
-      'from-emerald-400 via-green-500 to-emerald-700 shadow-[0_6px_0_#065f46,0_12px_24px_rgba(16,185,129,0.45)]',
-    topBar: 'from-emerald-400 via-teal-400 to-cyan-400',
-    glowRgba: 'rgba(16, 185, 129, 0.24)',
-    borderHover: 'hover:border-emerald-400/60',
-    badgeText: 'text-emerald-300',
+    iconWrap: 'bg-emerald-50 text-emerald-600 ring-emerald-200/70 group-hover:bg-emerald-600 group-hover:text-white',
+    topBar: 'from-emerald-400 to-green-600',
+    hoverBorder: 'hover:border-emerald-200 hover:shadow-emerald-500/10',
   },
   blue: {
-    icon3d:
-      'from-sky-400 via-blue-500 to-blue-700 shadow-[0_6px_0_#1e3a8a,0_12px_24px_rgba(59,130,246,0.45)]',
-    topBar: 'from-sky-400 via-blue-400 to-indigo-400',
-    glowRgba: 'rgba(56, 189, 248, 0.24)',
-    borderHover: 'hover:border-sky-400/60',
-    badgeText: 'text-sky-300',
+    iconWrap: 'bg-blue-50 text-blue-600 ring-blue-200/70 group-hover:bg-blue-600 group-hover:text-white',
+    topBar: 'from-blue-500 to-sky-500',
+    hoverBorder: 'hover:border-blue-200 hover:shadow-blue-500/10',
   },
   yellow: {
-    icon3d:
-      'from-yellow-300 via-amber-400 to-amber-600 shadow-[0_6px_0_#92400e,0_12px_24px_rgba(245,158,11,0.45)]',
-    topBar: 'from-yellow-300 via-amber-400 to-orange-400',
-    glowRgba: 'rgba(250, 204, 21, 0.22)',
-    borderHover: 'hover:border-amber-400/60',
-    badgeText: 'text-amber-300',
+    iconWrap: 'bg-amber-50 text-amber-600 ring-amber-200/70 group-hover:bg-amber-500 group-hover:text-white',
+    topBar: 'from-amber-400 to-yellow-500',
+    hoverBorder: 'hover:border-amber-200 hover:shadow-amber-500/10',
   },
   pink: {
-    icon3d:
-      'from-pink-400 via-pink-500 to-fuchsia-700 shadow-[0_6px_0_#831843,0_12px_24px_rgba(236,72,153,0.45)]',
-    topBar: 'from-pink-400 via-fuchsia-400 to-rose-400',
-    glowRgba: 'rgba(236, 72, 153, 0.24)',
-    borderHover: 'hover:border-pink-400/60',
-    badgeText: 'text-pink-300',
+    iconWrap: 'bg-pink-50 text-pink-600 ring-pink-200/70 group-hover:bg-pink-600 group-hover:text-white',
+    topBar: 'from-pink-500 to-rose-500',
+    hoverBorder: 'hover:border-pink-200 hover:shadow-pink-500/10',
   },
   purple: {
-    icon3d:
-      'from-purple-400 via-violet-500 to-purple-700 shadow-[0_6px_0_#4c1d95,0_12px_24px_rgba(168,85,247,0.45)]',
-    topBar: 'from-purple-400 via-fuchsia-400 to-indigo-400',
-    glowRgba: 'rgba(168, 85, 247, 0.24)',
-    borderHover: 'hover:border-purple-400/60',
-    badgeText: 'text-purple-300',
+    iconWrap: 'bg-purple-50 text-purple-600 ring-purple-200/70 group-hover:bg-purple-600 group-hover:text-white',
+    topBar: 'from-purple-500 to-fuchsia-500',
+    hoverBorder: 'hover:border-purple-200 hover:shadow-purple-500/10',
   },
   indigo: {
-    icon3d:
-      'from-indigo-400 via-indigo-500 to-violet-700 shadow-[0_6px_0_#312e81,0_12px_24px_rgba(99,102,241,0.45)]',
-    topBar: 'from-indigo-400 via-violet-400 to-cyan-400',
-    glowRgba: 'rgba(99, 102, 241, 0.26)',
-    borderHover: 'hover:border-indigo-400/60',
-    badgeText: 'text-indigo-300',
+    iconWrap: 'bg-indigo-50 text-indigo-600 ring-indigo-200/70 group-hover:bg-indigo-600 group-hover:text-white',
+    topBar: 'from-indigo-500 to-violet-600',
+    hoverBorder: 'hover:border-indigo-200 hover:shadow-indigo-500/10',
   },
   teal: {
-    icon3d:
-      'from-teal-300 via-cyan-500 to-teal-700 shadow-[0_6px_0_#115e59,0_12px_24px_rgba(20,184,166,0.45)]',
-    topBar: 'from-teal-300 via-cyan-400 to-sky-400',
-    glowRgba: 'rgba(45, 212, 191, 0.24)',
-    borderHover: 'hover:border-teal-400/60',
-    badgeText: 'text-teal-300',
+    iconWrap: 'bg-teal-50 text-teal-600 ring-teal-200/70 group-hover:bg-teal-600 group-hover:text-white',
+    topBar: 'from-teal-400 to-cyan-500',
+    hoverBorder: 'hover:border-teal-200 hover:shadow-teal-500/10',
   },
   slate: {
-    icon3d:
-      'from-cyan-400 via-slate-500 to-slate-700 shadow-[0_6px_0_#1e293b,0_12px_24px_rgba(148,163,184,0.35)]',
-    topBar: 'from-cyan-400 via-slate-300 to-indigo-400',
-    glowRgba: 'rgba(148, 163, 184, 0.22)',
-    borderHover: 'hover:border-cyan-300/50',
-    badgeText: 'text-cyan-200',
+    iconWrap: 'bg-slate-100 text-slate-700 ring-slate-200/80 group-hover:bg-slate-800 group-hover:text-white',
+    topBar: 'from-slate-600 to-slate-800',
+    hoverBorder: 'hover:border-slate-300 hover:shadow-slate-500/10',
   },
 };
 
@@ -384,7 +354,7 @@ const ALL_TOOLS = [
     title: 'PDF to Markdown',
     href: '/pdf-to-markdown',
     desc: 'Convert PDFs into clean Markdown text ready for notes, docs, and LLMs.',
-    theme: 'teal',
+    theme: 'slate',
     badge: 'New!',
     icon: FileCode2,
     category: 'Convert PDF',
@@ -417,10 +387,8 @@ const FEATURED_WORKFLOWS = [
     href: '/ai-summarizer',
     desc: 'Turn dense research papers, notes, or reports into quick bullet-point summaries and export them as PDF, DOCX, or PPTX.',
     cta: 'Summarize a PDF',
-    icon3d:
-      'from-indigo-400 via-violet-500 to-purple-700 shadow-[0_6px_0_#3b0764,0_12px_25px_rgba(139,92,246,0.5)]',
-    glowRgba: 'rgba(139, 92, 246, 0.28)',
-    borderHover: 'hover:border-violet-400/60',
+    iconWrap: 'bg-indigo-500/20 text-indigo-300 ring-indigo-400/30',
+    glow: 'hover:border-indigo-400/50 hover:shadow-indigo-500/20',
     icon: Sparkles,
   },
   {
@@ -428,10 +396,8 @@ const FEATURED_WORKFLOWS = [
     href: '/background-remover',
     desc: 'Run AI background removal locally via WebAssembly inside your browser—your photos never leave your device.',
     cta: 'Remove Background',
-    icon3d:
-      'from-pink-400 via-rose-500 to-fuchsia-700 shadow-[0_6px_0_#831843,0_12px_25px_rgba(236,72,153,0.5)]',
-    glowRgba: 'rgba(236, 72, 153, 0.28)',
-    borderHover: 'hover:border-pink-400/60',
+    iconWrap: 'bg-pink-500/20 text-pink-300 ring-pink-400/30',
+    glow: 'hover:border-pink-400/50 hover:shadow-pink-500/20',
     icon: Eraser,
   },
   {
@@ -439,10 +405,8 @@ const FEATURED_WORKFLOWS = [
     href: '/pdf-to-markdown',
     desc: 'Extract clean Markdown formatting from PDFs so content pastes smoothly into Notion, Obsidian, GitHub, or AI prompts.',
     cta: 'Convert to Markdown',
-    icon3d:
-      'from-cyan-400 via-teal-500 to-emerald-700 shadow-[0_6px_0_#064e3b,0_12px_25px_rgba(20,184,166,0.5)]',
-    glowRgba: 'rgba(20, 184, 166, 0.28)',
-    borderHover: 'hover:border-teal-400/60',
+    iconWrap: 'bg-emerald-500/20 text-emerald-300 ring-emerald-400/30',
+    glow: 'hover:border-emerald-400/50 hover:shadow-emerald-500/20',
     icon: FileCode2,
   },
 ];
@@ -494,81 +458,13 @@ const HOME_SCHEMA = {
   ],
 };
 
-/* Interactive 3D Mouse-Tilt Card Wrapper */
-function TiltCard({
-  href,
-  children,
-  glowRgba = 'rgba(244,63,94,0.22)',
-  className = '',
-  style = {},
-}) {
-  const cardRef = useRef(null);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, active: false });
-
-  const handleMouseMove = (e) => {
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const px = x / rect.width;
-    const py = y / rect.height;
-    const ry = (px - 0.5) * 16; // horizontal tilt
-    const rx = (0.5 - py) * 16; // vertical tilt
-    setTilt({ rx, ry, gx: px * 100, gy: py * 100, active: true });
-  };
-
-  const handleMouseLeave = () => {
-    setTilt({ rx: 0, ry: 0, gx: 50, gy: 50, active: false });
-  };
-
-  const innerStyle = {
-    transform: tilt.active
-      ? `perspective(950px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) translateY(-6px) scale3d(1.02,1.02,1.02)`
-      : 'perspective(950px) rotateX(0deg) rotateY(0deg) translateY(0px) scale3d(1,1,1)',
-    transformStyle: 'preserve-3d',
-    transition: tilt.active
-      ? 'transform 0.08s ease-out, box-shadow 0.2s ease'
-      : 'transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.4s ease',
-  };
-
-  const content = (
-    <div
-      ref={cardRef}
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-      style={{ ...style, ...innerStyle }}
-      className={`tilt-card-3d relative h-full ${className}`}
-    >
-      {/* Dynamic Cursor Spotlight Glare */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-2xl transition-opacity duration-300"
-        style={{
-          opacity: tilt.active ? 1 : 0,
-          background: `radial-gradient(280px circle at ${tilt.gx}% ${tilt.gy}%, ${glowRgba}, transparent 70%)`,
-        }}
-      />
-      {children}
-    </div>
-  );
-
-  if (href) {
-    return (
-      <Link href={href} className="block h-full group focus:outline-none">
-        {content}
-      </Link>
-    );
-  }
-  return <div className="h-full group">{content}</div>;
-}
-
 export default function Home() {
   const [activeTab, setActiveTab] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [openFaq, setOpenFaq] = useState(0);
   const searchInputRef = useRef(null);
 
+  // Press "/" anywhere to jump straight into tool search
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (
@@ -610,7 +506,7 @@ export default function Home() {
   }, [activeTab, searchQuery]);
 
   return (
-    <div className="min-h-screen bg-[#060918] text-slate-100 font-sans flex flex-col relative overflow-x-clip selection:bg-rose-500 selection:text-white">
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans flex flex-col relative overflow-x-clip selection:bg-rose-500 selection:text-white">
       <Head>
         <title>MasterPdf — Free Online PDF Tools, AI Summarizer & OCR</title>
         <meta
@@ -645,80 +541,68 @@ export default function Home() {
         />
       </Head>
 
-      {/* Rich 3D Cosmic Background: Deep Gradient + Perspective Grid + Floating 3D Orbs */}
+      {/* Subtle Animated Background Mesh & Grid */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-        {/* Base Cosmic Indigo-Violet Gradient */}
         <div
-          className="absolute inset-0"
+          className="absolute inset-0 opacity-[0.4]"
           style={{
-            background:
-              'radial-gradient(ellipse 80% 55% at 50% -10%, rgba(99, 102, 241, 0.28), transparent 70%), radial-gradient(ellipse 65% 50% at 85% 25%, rgba(236, 72, 153, 0.18), transparent 70%), radial-gradient(ellipse 65% 50% at 15% 65%, rgba(6, 182, 212, 0.16), transparent 70%), linear-gradient(180deg, #060918 0%, #0B102B 45%, #120D2E 100%)',
+            backgroundImage:
+              'radial-gradient(#cbd5e1 1px, transparent 1px)',
+            backgroundSize: '26px 26px',
           }}
         />
-
-        {/* 3D Perspective Glowing Horizon Grid */}
-        <div className="cyber-grid-3d absolute inset-x-0 top-0 h-[560px] opacity-35" />
-
-        {/* Animated Neon Aurora Blobs */}
-        <div className="animate-blob-slow absolute -top-24 left-[12%] w-[440px] h-[440px] rounded-full bg-indigo-600/25 blur-[120px]" />
-        <div className="animate-blob-reverse absolute top-40 right-[8%] w-[400px] h-[400px] rounded-full bg-rose-600/20 blur-[120px]" />
-        <div className="animate-blob-slow absolute bottom-10 left-[28%] w-[380px] h-[380px] rounded-full bg-cyan-500/15 blur-[130px]" />
-
-        {/* Floating 3D Glass Spheres */}
-        <div className="hidden lg:block animate-float-3d absolute top-36 left-[6%] w-16 h-16 rounded-full bg-gradient-to-br from-rose-400/70 via-fuchsia-600/40 to-indigo-950/80 border border-white/25 shadow-[inset_-6px_-8px_16px_rgba(0,0,0,0.6),0_20px_40px_rgba(244,63,94,0.35)]" />
-        <div className="hidden lg:block animate-float-3d-delayed absolute top-52 right-[7%] w-20 h-20 rounded-2xl rotate-12 bg-gradient-to-br from-cyan-300/60 via-blue-600/35 to-indigo-950/80 border border-white/25 shadow-[inset_-6px_-8px_16px_rgba(0,0,0,0.6),0_25px_50px_rgba(6,182,212,0.3)]" />
+        <div className="animate-blob-slow absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full bg-rose-300/35 blur-[110px]" />
+        <div className="animate-blob-reverse absolute top-16 -right-24 w-[420px] h-[420px] rounded-full bg-indigo-300/30 blur-[110px]" />
+        <div className="animate-blob-slow absolute top-[460px] left-1/3 w-[360px] h-[360px] rounded-full bg-amber-200/30 blur-[120px]" />
       </div>
 
       <Navbar />
 
-      <main className="flex-grow max-w-[1400px] w-full mx-auto px-4 sm:px-6 pt-28 pb-24">
-        {/* 3D Hero Section */}
-        <header className="text-center mb-11 animate-fade-up">
-          <div className="inline-flex items-center gap-2.5 bg-gradient-to-r from-indigo-950/90 via-slate-900/90 to-rose-950/90 backdrop-blur-xl border border-indigo-400/35 px-4 py-1.5 rounded-full text-xs font-bold text-indigo-100 shadow-[0_6px_20px_rgba(99,102,241,0.3),inset_0_1px_0_rgba(255,255,255,0.2)] mb-6">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500 shadow-[0_0_10px_#f43f5e]" />
+      <main className="flex-grow max-w-[1400px] w-full mx-auto px-4 sm:px-6 pt-28 pb-20">
+        {/* Hero Section */}
+        <header className="text-center mb-10 animate-fade-up">
+          <div className="inline-flex items-center gap-2 bg-white/85 backdrop-blur-md border border-rose-200/80 px-4 py-1.5 rounded-full text-xs font-bold text-slate-800 shadow-sm mb-5">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#E5322D]" />
             </span>
-            <Sparkles size={14} className="text-amber-300" />
-            <span>{ALL_TOOLS.length} Free PDF, OCR & AI Tools — Next-Gen 3D Workspace</span>
+            <Sparkles size={14} className="text-[#E5322D]" />
+            <span>{ALL_TOOLS.length} Free PDF, OCR & AI Tools — No Sign-Up Required</span>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl md:text-[60px] font-black text-white mb-5 tracking-tight leading-[1.1] max-w-4xl mx-auto drop-shadow-[0_6px_24px_rgba(0,0,0,0.6)]">
+          <h1 className="text-4xl sm:text-5xl md:text-[56px] font-extrabold text-slate-900 mb-5 tracking-tight leading-[1.12] max-w-4xl mx-auto">
             Every PDF Tool You Need,{' '}
-            <span className="bg-gradient-to-r from-rose-400 via-amber-300 to-cyan-300 bg-clip-text text-transparent animate-gradient-x">
+            <span className="bg-gradient-to-r from-[#E5322D] via-orange-500 to-indigo-600 bg-clip-text text-transparent animate-gradient-x">
               in One Fast Web App
             </span>
           </h1>
 
-          <p className="text-base sm:text-lg text-indigo-100/80 max-w-2xl mx-auto leading-relaxed mb-8">
+          <p className="text-base sm:text-lg text-slate-600 max-w-2xl mx-auto leading-relaxed mb-7">
             Merge, split, compress, convert Office files, sign documents, extract text with OCR,
             and summarize long PDFs with AI—free and directly inside your browser.
           </p>
 
-          {/* 3D Glass Trust Badges */}
-          <div className="flex flex-wrap items-center justify-center gap-3 text-xs sm:text-sm font-semibold text-indigo-100">
-            <span className="inline-flex items-center gap-2 bg-[#111938]/85 backdrop-blur-md border border-emerald-400/30 px-4 py-2 rounded-xl shadow-[0_5px_0_#070c22,0_10px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)]">
-              <CheckCircle2 size={16} className="text-emerald-400" /> 100% Free Forever
+          {/* Quick Trust Highlights */}
+          <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 text-xs sm:text-sm font-medium text-slate-600">
+            <span className="inline-flex items-center gap-1.5 bg-white/80 backdrop-blur-sm border border-slate-200/80 px-3.5 py-1.5 rounded-full shadow-xs">
+              <CheckCircle2 size={15} className="text-emerald-500" /> 100% Free Forever
             </span>
-            <span className="inline-flex items-center gap-2 bg-[#111938]/85 backdrop-blur-md border border-cyan-400/30 px-4 py-2 rounded-xl shadow-[0_5px_0_#070c22,0_10px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)]">
-              <Cpu size={16} className="text-cyan-400" /> Local Browser Privacy
+            <span className="inline-flex items-center gap-1.5 bg-white/80 backdrop-blur-sm border border-slate-200/80 px-3.5 py-1.5 rounded-full shadow-xs">
+              <Cpu size={15} className="text-indigo-500" /> Local Browser Privacy
             </span>
-            <span className="inline-flex items-center gap-2 bg-[#111938]/85 backdrop-blur-md border border-fuchsia-400/30 px-4 py-2 rounded-xl shadow-[0_5px_0_#070c22,0_10px_20px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)]">
-              <Cloud size={16} className="text-fuchsia-400" /> Up to 100 MB Uploads
+            <span className="inline-flex items-center gap-1.5 bg-white/80 backdrop-blur-sm border border-slate-200/80 px-3.5 py-1.5 rounded-full shadow-xs">
+              <Cloud size={15} className="text-blue-500" /> Up to 100 MB Uploads
             </span>
           </div>
         </header>
 
-        {/* 3D Glowing Search Bar */}
-        <div
-          className="max-w-xl mx-auto mb-8 relative group animate-fade-up"
-          style={{ animationDelay: '80ms' }}
-        >
-          <div className="absolute -inset-0.5 rounded-2xl bg-gradient-to-r from-rose-500 via-violet-500 to-cyan-400 opacity-50 group-focus-within:opacity-100 blur-md transition duration-300 pointer-events-none" />
-          <div className="relative flex items-center bg-[#0F1634]/95 backdrop-blur-xl border border-indigo-400/35 group-focus-within:border-cyan-300/80 rounded-2xl shadow-[0_8px_0_#050817,0_18px_35px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.15)] transition-all">
+        {/* Glassmorphic Quick Search Bar */}
+        <div className="max-w-xl mx-auto mb-7 relative group animate-fade-up" style={{ animationDelay: '80ms' }}>
+          <div className="absolute -inset-0.5 rounded-2xl bg-gradient-to-r from-rose-500/30 via-orange-400/30 to-indigo-500/30 blur opacity-0 group-focus-within:opacity-100 transition duration-300 pointer-events-none" />
+          <div className="relative flex items-center bg-white/95 backdrop-blur-xl border border-slate-200/90 group-focus-within:border-rose-400 rounded-2xl shadow-md shadow-slate-900/5 transition-all">
             <Search
-              size={20}
-              className="text-indigo-300 group-focus-within:text-cyan-300 ml-4 transition-colors shrink-0"
+              size={19}
+              className="text-slate-400 group-focus-within:text-[#E5322D] ml-4 transition-colors shrink-0"
             />
             <input
               ref={searchInputRef}
@@ -727,29 +611,29 @@ export default function Home() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search tools (e.g., merge, excel, exam kit, summary, ocr)..."
               aria-label="Search PDF tools"
-              className="w-full bg-transparent py-4 px-3.5 text-sm sm:text-[15px] text-white placeholder:text-indigo-200/50 outline-none"
+              className="w-full bg-transparent py-3.5 px-3.5 text-sm sm:text-[15px] text-slate-900 placeholder:text-slate-400 outline-none"
             />
             {searchQuery ? (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear search"
-                className="mr-3 p-1.5 rounded-lg text-indigo-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                className="mr-3 p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
               >
                 <X size={16} />
               </button>
             ) : (
-              <kbd className="hidden sm:inline-flex items-center mr-3.5 px-2.5 py-1 text-[11px] font-bold text-cyan-200 bg-indigo-950/90 border border-indigo-400/35 rounded-lg shadow-inner">
+              <kbd className="hidden sm:inline-flex items-center mr-3.5 px-2 py-0.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-md">
                 /
               </kbd>
             )}
           </div>
         </div>
 
-        {/* 3D Tactile Category Filter Tabs */}
+        {/* Category Filter Tabs */}
         <nav
           aria-label="Tool categories"
-          className="flex flex-wrap justify-center gap-2.5 mb-12 animate-fade-up"
+          className="flex flex-wrap justify-center gap-2 mb-10 animate-fade-up"
           style={{ animationDelay: '140ms' }}
         >
           {TABS.map((tab) => {
@@ -759,18 +643,16 @@ export default function Home() {
                 key={tab}
                 type="button"
                 onClick={() => setActiveTab(tab)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all duration-200 cursor-pointer active:translate-y-0.5 ${
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold transition-all duration-200 cursor-pointer ${
                   isActive
-                    ? 'bg-gradient-to-r from-rose-500 via-fuchsia-600 to-indigo-600 text-white border border-white/30 shadow-[0_5px_0_#4c1d95,0_10px_25px_rgba(236,72,153,0.45),inset_0_1px_0_rgba(255,255,255,0.4)] -translate-y-0.5'
-                    : 'bg-[#121A3B]/90 text-indigo-100/85 hover:text-white border border-indigo-400/25 hover:border-cyan-400/50 shadow-[0_4px_0_#070b1e,0_8px_18px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.1)] hover:-translate-y-0.5'
+                    ? 'bg-gradient-to-r from-slate-900 to-slate-800 text-white shadow-md shadow-slate-900/20 scale-[1.03]'
+                    : 'bg-white/85 backdrop-blur-sm text-slate-700 hover:text-slate-900 hover:bg-white border border-slate-200/90 hover:border-slate-300 shadow-xs hover:-translate-y-0.5'
                 }`}
               >
                 <span>{tab}</span>
                 <span
-                  className={`text-[11px] px-1.5 py-0.5 rounded-md font-extrabold ${
-                    isActive
-                      ? 'bg-black/25 text-white'
-                      : 'bg-indigo-950/90 text-cyan-300 border border-indigo-400/20'
+                  className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold ${
+                    isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
                   }`}
                 >
                   {tabCounts[tab] || 0}
@@ -780,21 +662,21 @@ export default function Home() {
           })}
         </nav>
 
-        {/* All Tools 3D Grid */}
+        {/* All Tools Grid */}
         <section aria-labelledby="tools-heading" className="mb-24">
           <h2 id="tools-heading" className="sr-only">
             All PDF and AI Tools
           </h2>
 
           {filteredTools.length === 0 ? (
-            <div className="bg-gradient-to-br from-[#141D42]/95 to-[#0B1029]/95 backdrop-blur-xl border border-indigo-400/30 rounded-3xl p-12 text-center shadow-[0_14px_0_#050816,0_25px_50px_rgba(0,0,0,0.65)] max-w-lg mx-auto animate-fade-up">
-              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-rose-500 to-fuchsia-600 text-white flex items-center justify-center mx-auto mb-4 shadow-[0_6px_0_#881337,0_12px_24px_rgba(244,63,94,0.45)]">
-                <Search size={28} />
+            <div className="bg-white/90 backdrop-blur-md border border-slate-200 rounded-3xl p-12 text-center shadow-sm max-w-lg mx-auto animate-fade-up">
+              <div className="w-14 h-14 rounded-2xl bg-rose-50 text-[#E5322D] flex items-center justify-center mx-auto mb-4">
+                <Search size={26} />
               </div>
-              <p className="text-white font-extrabold text-lg mb-1">
+              <p className="text-slate-800 font-bold text-base mb-1">
                 No tools matched “{searchQuery}”
               </p>
-              <p className="text-indigo-200/70 text-sm mb-6">
+              <p className="text-slate-500 text-sm mb-5">
                 Try searching by file format like Word, JPG, Excel, or OCR.
               </p>
               <button
@@ -803,7 +685,7 @@ export default function Home() {
                   setSearchQuery('');
                   setActiveTab('All');
                 }}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold bg-gradient-to-r from-rose-500 to-orange-500 text-white shadow-[0_5px_0_#9f1239,0_10px_24px_rgba(244,63,94,0.45)] hover:brightness-110 active:translate-y-0.5 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-sm font-bold bg-[#E5322D] text-white hover:bg-rose-700 shadow-md shadow-rose-500/25 transition cursor-pointer"
               >
                 Show all {ALL_TOOLS.length} tools
               </button>
@@ -811,176 +693,148 @@ export default function Home() {
           ) : (
             <div
               key={`${activeTab}-${searchQuery}`}
-              className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5 xl:gap-6"
+              className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 xl:gap-5"
             >
               {filteredTools.map((tool, index) => {
                 const ToolIcon = tool.icon;
-                const theme = THEME_STYLES[tool.theme] || THEME_STYLES.indigo;
+                const style = THEME_STYLES[tool.theme] || THEME_STYLES.slate;
                 return (
-                  <TiltCard
-                    key={tool.href}
+                  <Link
                     href={tool.href}
-                    glowRgba={theme.glowRgba}
-                    style={{ animationDelay: `${Math.min(index * 25, 320)}ms` }}
-                    className={`animate-card-in bg-gradient-to-br from-[#16204A]/90 via-[#101737]/95 to-[#0B1028]/95 backdrop-blur-xl p-6 rounded-2xl border border-indigo-300/20 ${theme.borderHover} shadow-[0_10px_0_#050817,0_20px_40px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.16)] flex flex-col justify-between overflow-hidden`}
+                    key={tool.href}
+                    style={{ animationDelay: `${Math.min(index * 25, 350)}ms` }}
+                    className={`tool-card animate-card-in group relative bg-white/95 backdrop-blur-sm p-6 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-xl ${style.hoverBorder} h-full flex flex-col justify-between overflow-hidden transition-all duration-300 hover:-translate-y-1.5`}
                   >
-                    {/* Neon Top Bar */}
+                    {/* Top Gradient Accent Bar */}
                     <span
                       aria-hidden="true"
-                      className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.topBar} opacity-75 group-hover:opacity-100 transition-opacity`}
+                      className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${style.topBar} scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-300`}
                     />
 
-                    <div style={{ transform: 'translateZ(24px)' }}>
-                      <div className="flex items-start justify-between gap-2 mb-5">
-                        {/* 3D Extruded Glossy Icon Cube */}
+                    <div>
+                      <div className="flex items-start justify-between gap-2 mb-4">
                         <div
-                          style={{ transform: 'translateZ(36px)' }}
-                          className={`w-13 h-13 p-3 rounded-2xl bg-gradient-to-br text-white border border-white/25 flex items-center justify-center transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6 ${theme.icon3d}`}
+                          className={`w-12 h-12 rounded-xl ring-1 flex items-center justify-center transition-all duration-300 group-hover:scale-110 group-hover:-rotate-3 ${style.iconWrap}`}
                         >
-                          <ToolIcon size={25} strokeWidth={2} />
+                          <ToolIcon size={24} strokeWidth={1.8} />
                         </div>
 
                         {tool.badge && (
-                          <span className="inline-flex items-center gap-1 bg-gradient-to-r from-amber-400 via-rose-500 to-fuchsia-600 text-white text-[11px] font-extrabold px-2.5 py-1 rounded-full shadow-[0_0_16px_rgba(244,63,94,0.6)] border border-white/30">
+                          <span className="inline-flex items-center gap-1 bg-gradient-to-r from-rose-500 to-orange-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-full shadow-sm">
                             <Sparkles size={11} />
                             {tool.badge}
                           </span>
                         )}
                       </div>
 
-                      <h3 className="text-[18px] font-extrabold text-white mb-2 group-hover:text-cyan-300 transition-colors flex items-center justify-between gap-2">
+                      <h3 className="text-[17px] font-bold text-slate-900 mb-2 group-hover:text-[#E5322D] transition-colors flex items-center justify-between gap-2">
                         <span>{tool.title}</span>
                         <ArrowRight
-                          size={17}
-                          className="text-cyan-300 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300 shrink-0"
+                          size={16}
+                          className="text-[#E5322D] opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300 shrink-0"
                         />
                       </h3>
 
-                      <p className="text-[13px] text-indigo-100/70 group-hover:text-indigo-50/90 leading-relaxed transition-colors">
+                      <p className="text-[13px] text-slate-500 group-hover:text-slate-600 leading-relaxed transition-colors">
                         {tool.desc}
                       </p>
                     </div>
 
-                    <div
-                      style={{ transform: 'translateZ(18px)' }}
-                      className="mt-5 pt-3.5 border-t border-indigo-400/15 flex items-center justify-between"
-                    >
-                      <span
-                        className={`text-[11px] font-bold uppercase tracking-wider ${theme.badgeText}`}
-                      >
+                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                         {tool.category}
                       </span>
-                      <span className="text-xs font-bold text-indigo-200/70 group-hover:text-white transition-colors">
-                        Launch →
+                      <span className="text-xs font-semibold text-slate-400 group-hover:text-[#E5322D] transition-colors">
+                        Open tool
                       </span>
                     </div>
-                  </TiltCard>
+                  </Link>
                 );
               })}
             </div>
           )}
         </section>
 
-        {/* How MasterPdf Processes Files (3D Depth Architecture Cards) */}
-        <section className="mb-24">
-          <div className="text-center mb-11">
-            <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-cyan-300 bg-cyan-500/15 border border-cyan-400/35 px-3.5 py-1 rounded-full mb-3 shadow-[0_0_18px_rgba(6,182,212,0.25)]">
+        {/* How MasterPdf Processes Files */}
+        <section className="mb-20">
+          <div className="text-center mb-10">
+            <span className="inline-block text-xs font-bold uppercase tracking-widest text-[#E5322D] bg-rose-50 border border-rose-200/70 px-3 py-1 rounded-full mb-3">
               Smart Hybrid Engine
             </span>
-            <h2 className="text-2xl sm:text-3xl md:text-4xl font-black text-white mb-3 tracking-tight">
+            <h2 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-slate-900 mb-3 tracking-tight">
               How MasterPdf Keeps Workflows Fast & Practical
             </h2>
-            <p className="text-sm sm:text-base text-indigo-200/75 max-w-2xl mx-auto">
+            <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto">
               Instead of routing every task through heavy servers, MasterPdf combines browser-side
               processing with targeted cloud APIs where accuracy matters.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <TiltCard
-              glowRgba="rgba(16, 185, 129, 0.25)"
-              className="bg-gradient-to-br from-[#122645]/95 via-[#0E1938]/95 to-[#091026]/95 p-7 rounded-3xl border border-emerald-400/25 hover:border-emerald-400/60 shadow-[0_12px_0_#050817,0_24px_45px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.15)]"
-            >
-              <div style={{ transform: 'translateZ(26px)' }}>
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-white border border-white/25 flex items-center justify-center mb-5 shadow-[0_6px_0_#065f46,0_14px_26px_rgba(16,185,129,0.45)] group-hover:scale-110 transition-transform duration-300">
-                  <Cpu size={26} />
-                </div>
-                <h3 className="text-xl font-extrabold text-white mb-2.5">
-                  Local Browser Processing
-                </h3>
-                <p className="text-sm text-indigo-100/75 leading-relaxed">
-                  Everyday tools like Split, Rotate, Organize, Crop, Edit, Sign, Watermark, Page
-                  Numbers, PDF Forms, Scan to PDF (Tesseract.js), and Background Remover run
-                  directly on your device.
-                </p>
+            <div className="group bg-white/95 backdrop-blur-sm p-7 rounded-3xl shadow-sm hover:shadow-xl hover:shadow-emerald-500/10 border border-slate-200/80 hover:border-emerald-200 transition-all duration-300 hover:-translate-y-1">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 text-white flex items-center justify-center mb-5 shadow-lg shadow-emerald-500/25 group-hover:scale-110 transition-transform duration-300">
+                <Cpu size={24} />
               </div>
-            </TiltCard>
+              <h3 className="text-lg font-bold text-slate-900 mb-2">Local Browser Processing</h3>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Everyday tools like Split, Rotate, Organize, Crop, Edit, Sign, Watermark, Page
+                Numbers, PDF Forms, Scan to PDF (Tesseract.js), and Background Remover run directly
+                on your device.
+              </p>
+            </div>
 
-            <TiltCard
-              glowRgba="rgba(56, 189, 248, 0.25)"
-              className="bg-gradient-to-br from-[#14234E]/95 via-[#0E183A]/95 to-[#091026]/95 p-7 rounded-3xl border border-sky-400/25 hover:border-sky-400/60 shadow-[0_12px_0_#050817,0_24px_45px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.15)]"
-            >
-              <div style={{ transform: 'translateZ(26px)' }}>
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-400 to-indigo-600 text-white border border-white/25 flex items-center justify-center mb-5 shadow-[0_6px_0_#1e3a8a,0_14px_26px_rgba(59,130,246,0.45)] group-hover:scale-110 transition-transform duration-300">
-                  <Cloud size={26} />
-                </div>
-                <h3 className="text-xl font-extrabold text-white mb-2.5">
-                  High-Fidelity Conversions
-                </h3>
-                <p className="text-sm text-indigo-100/75 leading-relaxed">
-                  Complex Office conversions (Word, Excel, PowerPoint, PDF/A), PDF compression, OCR
-                  extraction, and encryption use serverless APIs with temporary cloud transfers up
-                  to 100 MB.
-                </p>
+            <div className="group bg-white/95 backdrop-blur-sm p-7 rounded-3xl shadow-sm hover:shadow-xl hover:shadow-blue-500/10 border border-slate-200/80 hover:border-blue-200 transition-all duration-300 hover:-translate-y-1">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center mb-5 shadow-lg shadow-blue-500/25 group-hover:scale-110 transition-transform duration-300">
+                <Cloud size={24} />
               </div>
-            </TiltCard>
+              <h3 className="text-lg font-bold text-slate-900 mb-2">High-Fidelity Conversions</h3>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Complex Office conversions (Word, Excel, PowerPoint, PDF/A), PDF compression, OCR
+                extraction, and encryption use serverless APIs with temporary cloud transfers up to
+                100 MB.
+              </p>
+            </div>
 
-            <TiltCard
-              glowRgba="rgba(244, 63, 94, 0.25)"
-              className="bg-gradient-to-br from-[#281645]/95 via-[#171238]/95 to-[#0B0E26]/95 p-7 rounded-3xl border border-rose-400/25 hover:border-rose-400/60 shadow-[0_12px_0_#050817,0_24px_45px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.15)]"
-            >
-              <div style={{ transform: 'translateZ(26px)' }}>
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 to-fuchsia-600 text-white border border-white/25 flex items-center justify-center mb-5 shadow-[0_6px_0_#881337,0_14px_26px_rgba(244,63,94,0.45)] group-hover:scale-110 transition-transform duration-300">
-                  <ShieldCheck size={26} />
-                </div>
-                <h3 className="text-xl font-extrabold text-white mb-2.5">
-                  Clean, No-Paywall Access
-                </h3>
-                <p className="text-sm text-indigo-100/75 leading-relaxed">
-                  Open any utility directly in your browser without forced desktop installs, popup
-                  clutter, or locked daily conversion counters.
-                </p>
+            <div className="group bg-white/95 backdrop-blur-sm p-7 rounded-3xl shadow-sm hover:shadow-xl hover:shadow-purple-500/10 border border-slate-200/80 hover:border-purple-200 transition-all duration-300 hover:-translate-y-1">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-orange-500 text-white flex items-center justify-center mb-5 shadow-lg shadow-rose-500/25 group-hover:scale-110 transition-transform duration-300">
+                <ShieldCheck size={24} />
               </div>
-            </TiltCard>
+              <h3 className="text-lg font-bold text-slate-900 mb-2">Clean, No-Paywall Access</h3>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Open any utility directly in your browser without forced desktop installs, popup
+                clutter, or locked daily conversion counters.
+              </p>
+            </div>
           </div>
         </section>
 
-        {/* Featured AI & Productivity Showcase (3D Holographic Panel) */}
-        <section className="relative overflow-hidden bg-gradient-to-br from-[#1D1148] via-[#131943] to-[#0B2340] border border-indigo-400/35 rounded-3xl p-7 sm:p-11 shadow-[0_16px_0_#050716,0_30px_65px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.2)] mb-24">
+        {/* Featured AI & Productivity Tools (Premium Dark Banner) */}
+        <section className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white rounded-3xl p-7 sm:p-11 shadow-2xl shadow-slate-900/20 mb-20">
+          {/* Decorative Glows */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-28 -right-24 w-80 h-80 rounded-full bg-fuchsia-500/25 blur-3xl"
+            className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-rose-500/20 blur-3xl"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -bottom-28 -left-24 w-80 h-80 rounded-full bg-cyan-500/25 blur-3xl"
+            className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-indigo-500/25 blur-3xl"
           />
 
-          <div className="relative flex flex-col md:flex-row md:items-end md:justify-between gap-5 mb-10">
+          <div className="relative flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-9">
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-300 bg-amber-400/15 border border-amber-400/35 px-3.5 py-1 rounded-full mb-3">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-rose-300 bg-rose-500/15 border border-rose-400/25 px-3 py-1 rounded-full mb-3">
                 <Sparkles size={13} /> Powered by AI & WebAssembly
               </span>
-              <h2 className="text-2xl sm:text-3xl md:text-4xl font-black text-white tracking-tight mb-2">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight mb-2">
                 Standout AI & Document Workflows
               </h2>
-              <p className="text-sm sm:text-base text-indigo-100/75 max-w-xl">
+              <p className="text-sm sm:text-base text-slate-300 max-w-xl">
                 Built for students, developers, and teams who work with PDFs every day.
               </p>
             </div>
             <Link
               href="/services"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-extrabold bg-gradient-to-r from-cyan-400 via-sky-500 to-indigo-500 text-slate-950 hover:brightness-110 shadow-[0_5px_0_#1e3a8a,0_12px_26px_rgba(56,189,248,0.45)] active:translate-y-0.5 transition-all shrink-0"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-bold bg-white text-slate-900 hover:bg-rose-500 hover:text-white transition-all duration-200 shrink-0 shadow-lg"
             >
               Explore all services <ArrowRight size={16} />
             </Link>
@@ -990,38 +844,34 @@ export default function Home() {
             {FEATURED_WORKFLOWS.map((item) => {
               const Icon = item.icon;
               return (
-                <TiltCard
-                  key={item.href}
+                <Link
                   href={item.href}
-                  glowRgba={item.glowRgba}
-                  className={`bg-[#0B102A]/75 backdrop-blur-xl border border-white/15 ${item.borderHover} rounded-2xl p-6 flex flex-col justify-between shadow-[0_10px_0_#050716,0_18px_35px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.16)]`}
+                  key={item.href}
+                  className={`group bg-white/[0.06] backdrop-blur-md border border-white/10 rounded-2xl p-6 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1.5 hover:bg-white/[0.1] hover:shadow-xl ${item.glow}`}
                 >
-                  <div style={{ transform: 'translateZ(26px)' }}>
+                  <div>
                     <div
-                      className={`w-12 h-12 rounded-2xl bg-gradient-to-br text-white border border-white/25 flex items-center justify-center mb-5 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6 ${item.icon3d}`}
+                      className={`w-11 h-11 rounded-xl ring-1 flex items-center justify-center mb-4 transition-transform duration-300 group-hover:scale-110 ${item.iconWrap}`}
                     >
-                      <Icon size={23} />
+                      <Icon size={22} />
                     </div>
-                    <h3 className="font-extrabold text-white text-lg mb-2">{item.title}</h3>
-                    <p className="text-sm text-indigo-100/75 leading-relaxed mb-5">{item.desc}</p>
+                    <h3 className="font-bold text-white text-lg mb-2">{item.title}</h3>
+                    <p className="text-sm text-slate-300 leading-relaxed mb-5">{item.desc}</p>
                   </div>
-                  <span
-                    style={{ transform: 'translateZ(20px)' }}
-                    className="inline-flex items-center gap-1.5 text-sm font-bold text-cyan-300 group-hover:text-amber-300 transition-colors"
-                  >
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-rose-400 group-hover:text-rose-300">
                     {item.cta}
                     <ArrowRight
                       size={15}
                       className="transition-transform duration-200 group-hover:translate-x-1"
                     />
                   </span>
-                </TiltCard>
+                </Link>
               );
             })}
           </div>
 
-          <div className="relative mt-9 pt-6 border-t border-white/15 flex flex-wrap items-center justify-between gap-4">
-            <ul className="flex flex-wrap gap-x-6 gap-y-2 text-xs sm:text-sm text-indigo-100/85 font-medium">
+          <div className="relative mt-9 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
+            <ul className="flex flex-wrap gap-x-6 gap-y-2 text-xs sm:text-sm text-slate-300">
               <li className="flex items-center gap-1.5">
                 <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
                 {ALL_TOOLS.length} Integrated Utilities
@@ -1037,50 +887,50 @@ export default function Home() {
             </ul>
             <Link
               href="/about"
-              className="text-sm font-bold text-cyan-300 hover:text-white transition inline-flex items-center gap-1"
+              className="text-sm font-semibold text-white/80 hover:text-white transition inline-flex items-center gap-1"
             >
               About MasterPdf <ArrowRight size={14} />
             </Link>
           </div>
         </section>
 
-        {/* Frequently Asked Questions (3D Dark Accordion) */}
+        {/* Frequently Asked Questions (Smooth Accordion) */}
         <section className="max-w-3xl mx-auto">
-          <div className="text-center mb-9">
-            <h2 className="text-2xl sm:text-3xl font-black text-white mb-2 tracking-tight">
+          <div className="text-center mb-8">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">
               Frequently Asked Questions
             </h2>
-            <p className="text-sm text-indigo-200/70">
+            <p className="text-sm text-slate-500">
               Quick answers about privacy, file limits, and browser processing.
             </p>
           </div>
 
-          <div className="space-y-3.5">
+          <div className="space-y-3">
             {FAQS.map((item, idx) => {
               const isOpen = openFaq === idx;
               return (
                 <div
                   key={idx}
-                  className={`rounded-2xl border backdrop-blur-xl transition-all duration-300 ${
+                  className={`bg-white/95 backdrop-blur-sm border rounded-2xl transition-all duration-200 ${
                     isOpen
-                      ? 'bg-gradient-to-br from-[#192352]/95 to-[#111738]/95 border-cyan-400/50 shadow-[0_8px_0_#050817,0_16px_30px_rgba(6,182,212,0.18),inset_0_1px_0_rgba(255,255,255,0.18)]'
-                      : 'bg-[#101736]/85 border-indigo-400/20 hover:border-indigo-300/45 shadow-[0_6px_0_#050817,0_12px_22px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)]'
+                      ? 'border-rose-200 shadow-md shadow-rose-500/5'
+                      : 'border-slate-200/90 shadow-xs hover:border-slate-300'
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => setOpenFaq(isOpen ? -1 : idx)}
                     aria-expanded={isOpen}
-                    className="w-full p-5 text-left font-bold text-white cursor-pointer flex items-center justify-between gap-4"
+                    className="w-full p-5 text-left font-bold text-slate-900 cursor-pointer flex items-center justify-between gap-4"
                   >
-                    <span className={isOpen ? 'text-cyan-300 transition-colors' : ''}>
+                    <span className={isOpen ? 'text-[#E5322D] transition-colors' : ''}>
                       {item.q}
                     </span>
                     <span
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all duration-300 ${
+                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 ${
                         isOpen
-                          ? 'bg-gradient-to-br from-rose-500 to-fuchsia-600 text-white rotate-180 shadow-[0_0_14px_rgba(244,63,94,0.5)]'
-                          : 'bg-indigo-950/90 text-indigo-300 border border-indigo-400/25'
+                          ? 'bg-rose-50 text-[#E5322D] rotate-180'
+                          : 'bg-slate-100 text-slate-500'
                       }`}
                     >
                       <ChevronDown size={18} />
@@ -1093,7 +943,7 @@ export default function Home() {
                     }`}
                   >
                     <div className="overflow-hidden">
-                      <p className="px-5 pb-5 text-sm text-indigo-100/80 leading-relaxed">
+                      <p className="px-5 pb-5 text-sm text-slate-600 leading-relaxed">
                         {item.a}
                       </p>
                     </div>
@@ -1108,14 +958,14 @@ export default function Home() {
       <Footer />
 
       <style jsx global>{`
-        @keyframes fadeUp3D {
+        @keyframes fadeUp {
           from {
             opacity: 0;
-            transform: perspective(900px) translateY(24px) rotateX(8deg);
+            transform: translateY(16px);
           }
           to {
             opacity: 1;
-            transform: perspective(900px) translateY(0) rotateX(0deg);
+            transform: translateY(0);
           }
         }
 
@@ -1124,19 +974,10 @@ export default function Home() {
             transform: translate(0px, 0px) scale(1);
           }
           33% {
-            transform: translate(32px, -26px) scale(1.08);
+            transform: translate(28px, -22px) scale(1.06);
           }
           66% {
-            transform: translate(-22px, 26px) scale(0.94);
-          }
-        }
-
-        @keyframes float3D {
-          0%, 100% {
-            transform: translateY(0px) rotate(0deg);
-          }
-          50% {
-            transform: translateY(-20px) rotate(12deg);
+            transform: translate(-18px, 24px) scale(0.95);
           }
         }
 
@@ -1149,37 +990,12 @@ export default function Home() {
           }
         }
 
-        @keyframes gridMove {
-          from {
-            background-position: 0 0, 0 0;
-          }
-          to {
-            background-position: 0 48px, 0 48px;
-          }
-        }
-
-        .cyber-grid-3d {
-          background-image:
-            linear-gradient(to right, rgba(99, 102, 241, 0.25) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(56, 189, 248, 0.25) 1px, transparent 1px);
-          background-size: 48px 48px;
-          transform: perspective(500px) rotateX(62deg) scale(1.6);
-          transform-origin: top center;
-          mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0%, transparent 85%);
-          -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0%, transparent 85%);
-          animation: gridMove 4s linear infinite;
-        }
-
-        .tilt-card-3d {
-          will-change: transform;
-        }
-
         .animate-fade-up {
-          animation: fadeUp3D 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+          animation: fadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
         }
 
         .animate-card-in {
-          animation: fadeUp3D 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+          animation: fadeUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
         }
 
         .animate-blob-slow {
@@ -1190,17 +1006,9 @@ export default function Home() {
           animation: blobFloat 22s ease-in-out infinite reverse;
         }
 
-        .animate-float-3d {
-          animation: float3D 7s ease-in-out infinite;
-        }
-
-        .animate-float-3d-delayed {
-          animation: float3D 9s ease-in-out 1.5s infinite;
-        }
-
         .animate-gradient-x {
-          background-size: 220% 220%;
-          animation: gradientShift 5s ease infinite;
+          background-size: 200% 200%;
+          animation: gradientShift 6s ease infinite;
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -1208,10 +1016,7 @@ export default function Home() {
           .animate-card-in,
           .animate-blob-slow,
           .animate-blob-reverse,
-          .animate-float-3d,
-          .animate-float-3d-delayed,
-          .animate-gradient-x,
-          .cyber-grid-3d {
+          .animate-gradient-x {
             animation: none !important;
           }
         }
