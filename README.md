@@ -32,7 +32,7 @@ MasterPdf is a fast, free, and privacy-focused web application offering **33+ PD
 
 - **Framework:** Next.js (Pages Router), React, Tailwind CSS
 - **Client-Side Processing:** `pdf-lib`, `react-pdf`, `tesseract.js`, `@imgly/background-removal`, `@mediapipe/tasks-vision`, IndexedDB
-- **Cloud & AI:** Vercel Blob, ConvertAPI, Groq API, NextAuth (Google OAuth)
+- **Cloud & AI:** Vercel Blob, Self-Hosted Converter API (Docker/FastAPI), Groq API, NextAuth (Google OAuth)
 
 ---
 
