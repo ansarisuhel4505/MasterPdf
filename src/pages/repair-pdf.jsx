@@ -112,7 +112,7 @@ export default function RepairPDF() {
     import('react-pdf')
       .then(({ pdfjs }) => {
         if (!active || !pdfjs?.GlobalWorkerOptions) return;
-        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version || '3.11.174'}/build/pdf.worker.min.mjs`;
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version || '3.11.174'}/build/pdf.worker.min.mjs`;
         setWorkerReady(true);
       })
       .catch(() => {
