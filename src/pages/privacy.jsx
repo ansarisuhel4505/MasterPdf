@@ -56,7 +56,7 @@ export default function PrivacyPolicy() {
               (Word, Excel, PowerPoint, HTML, PDF/A), PDF Compression, Repair PDF, OCR PDF,
               Protect/Unlock PDF, AI Summarizer, Translate PDF, Compare PDF, and AI Redact
               Detection—upload files temporarily over HTTPS to process your request via Vercel
-              Blob, ConvertAPI, and Groq APIs.
+              Blob, our Self-Hosted Converter API, and Groq APIs.
             </p>
           </section>
 
