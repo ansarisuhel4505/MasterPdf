@@ -78,6 +78,8 @@ export default function OcrPdf() {
   }, []);
 
   useEffect(() => {
+    // Pre-warm Render converter server silently so conversions start instantly
+    fetch('https://masterpdf-converter-api.onrender.com/health', { mode: 'no-cors' }).catch(() => {});
     return () => {
       if (previewRef.current) URL.revokeObjectURL(previewRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -190,6 +192,15 @@ export default function OcrPdf() {
     resetStates();
 
     try {
+      // INSTANT LOCAL OCR for images when Raw Text (.txt) is selected (zero server upload/timeout)
+      if (outputFormat === 'txt' && IMAGE_EXTS.has(sourceExt)) {
+        const TesseractMod = await import('tesseract.js');
+        const Tesseract = TesseractMod.default || TesseractMod;
+        const { data: { text } } = await Tesseract.recognize(file, 'eng');
+        setExtractedText(text?.trim() || 'No text could be found in this image.');
+        showToast('Text extracted instantly in your browser!');
+        return;
+      }
       const uploadName = `${getSafeBaseName(file.name)}.${sourceExt || 'pdf'}`;
       const blob = await upload(uploadName, file, {
         access: 'public',
