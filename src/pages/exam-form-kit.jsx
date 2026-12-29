@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Head from 'next/head';
+import Link from 'next/link';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
 import {
   UploadCloud,
   Download,
@@ -20,6 +21,8 @@ import {
   Calendar,
   Sliders,
   ShieldCheck,
+  HelpCircle,
+  BookOpen,
 } from 'lucide-react';
 
 const PAGE_URL = 'https://pdftools.suhelansari.tech/exam-form-kit';
@@ -34,6 +37,77 @@ const EXAM_PRESETS = [
   { id: 'pan-sign', label: 'PAN Card Sign', w: 400, h: 200, maxKb: 60, bg: '#FFFFFF', note: 'Max 60 KB' },
   { id: 'neet-photo', label: 'NEET / JEE Photo', w: 350, h: 450, maxKb: 180, bg: '#FFFFFF', note: '10–200 KB JPG' },
   { id: 'custom', label: 'Custom Size', w: 400, h: 500, maxKb: 50, bg: '#FFFFFF', note: 'Set any px & KB' },
+];
+
+const FAQ_ITEMS = [
+  {
+    q: 'How do I resize a photo under 50 KB for UPSC, SSC, or UP Scholarship forms?',
+    a: 'Select the "UPSC / SSC Photo" preset in the Photo & Sign Resizer tab, upload your JPG or PNG photo, and MasterPdf automatically crops it to 350×450 px and compresses it below 50 KB without losing face clarity.',
+  },
+  {
+    q: 'How can I add my Name and Date of Photo (DOP) at the bottom of a passport photo?',
+    a: 'Enable the "Print Name & Date on Photo" checkbox in Tab 1, enter your full name and the date the photo was taken, and the toolkit automatically adds a clean white strip with bold black text at the bottom—as required by SSC, NEET, and state exam portals.',
+  },
+  {
+    q: 'How do I create a Self-Attested photocopy of my marksheet or ID online?',
+    a: 'Open the "Self-Attested Stamp" tab, upload your document image or PDF, draw or type your signature in blue or black ink, keep "Self Attested" and "Include Date" checked, optionally turn on B&W Photocopy Look, and export as JPG or PDF.',
+  },
+  {
+    q: 'How do I combine multiple marksheet photos into a single PDF under 200 KB?',
+    a: 'Switch to the "Marksheet to Exact-KB PDF" tab, select all your marksheet or certificate images, choose a target limit (100 KB, 200 KB, 300 KB, or custom), and click Build PDF. Enabling B&W Scan Mode makes text sharper at smaller file sizes.',
+  },
+  {
+    q: 'Are my photos, signatures, and marksheets uploaded to any server?',
+    a: 'No. Every tool in the MasterPdf Exam Form Kit runs 100% locally inside your web browser using HTML5 Canvas and pdf-lib. Your personal documents never leave your device.',
+  },
+];
+
+const STRUCTURED_DATA = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'MasterPdf Indian Govt Form & Exam Toolkit',
+    url: PAGE_URL,
+    applicationCategory: 'UtilitiesApplication',
+    operatingSystem: 'Any (Web Browser)',
+    offers: {
+      '@type': 'Offer',
+      price: '0',
+      priceCurrency: 'INR',
+    },
+    description:
+      'Free browser-based toolkit for Indian exam and government portals: resize photos and signatures to exact KB for UPSC, SSC, GATE, NEET, JEE, Passport, and PAN Card, create self-attested copies, and build exact-KB marksheet PDFs.',
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: FAQ_ITEMS.map((item) => ({
+      '@type': 'Question',
+      name: item.q,
+      acceptedAnswer: {
+        '@type': 'Answer',
+        text: item.a,
+      },
+    })),
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'MasterPdf Home',
+        item: 'https://pdftools.suhelansari.tech/',
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: 'Govt Form & Exam Toolkit',
+        item: PAGE_URL,
+      },
+    ],
+  },
 ];
 
 function sanitizeBaseName(name = 'document') {
@@ -55,7 +129,6 @@ function canvasToJpegBlob(canvas, quality) {
 
 async function compressCanvasToTargetKb(canvas, maxKb) {
   const targetBytes = Math.max(5, Number(maxKb) || 50) * 1024;
-  // First try high quality
   let bestBlob = await canvasToJpegBlob(canvas, 0.94);
   if (bestBlob && bestBlob.size <= targetBytes) return bestBlob;
 
@@ -159,7 +232,7 @@ export default function ExamFormKit() {
   // ==========================================
   // TAB 3: MARKSHEET / DOCS TO EXACT-KB PDF
   // ==========================================
-  const [docImages, setDocImages] = useState([]); // [{ id, file, name, url }]
+  const [docImages, setDocImages] = useState([]);
   const [pdfTargetKb, setPdfTargetKb] = useState(200);
   const [pdfGrayscale, setPdfGrayscale] = useState(false);
   const [isBuildingPdf, setIsBuildingPdf] = useState(false);
@@ -182,7 +255,6 @@ export default function ExamFormKit() {
     };
   }, []);
 
-  // Preset selection handler
   const selectPreset = (p) => {
     setPresetId(p.id);
     setTargetW(p.w);
@@ -197,7 +269,6 @@ export default function ExamFormKit() {
     }
   };
 
-  // Tab 1 live render
   useEffect(() => {
     if (!photoSrcUrl || !targetW || !targetH) return undefined;
     let cancelled = false;
@@ -474,7 +545,6 @@ export default function ExamFormKit() {
           showToast('Self-attested preview ready!');
         }
       } else {
-        // PDF input -> embed transparent PNG stamp on last page (or all pages)
         const stampPngUrl = stampCanvas.toDataURL('image/png');
         const stampBytes = await fetch(stampPngUrl).then((r) => r.arrayBuffer());
         const pdfBytes = await attestFile.arrayBuffer();
@@ -483,7 +553,7 @@ export default function ExamFormKit() {
 
         const pages = pdfDoc.getPages();
         pages.forEach((page) => {
-          const { width, height } = page.getSize();
+          const { width } = page.getSize();
           const sw = Math.min(width * 0.36, 190);
           const sh = (sw / stampCanvas.width) * stampCanvas.height;
           const pad = 28;
@@ -545,7 +615,6 @@ export default function ExamFormKit() {
       const targetBytes = Math.max(25, Number(pdfTargetKb) || 200) * 1024;
       const loadedImgs = await Promise.all(docImages.map((d) => loadImageElement(d.url)));
 
-      // Helper to build PDF at a specific max dimension + JPEG quality
       const buildAttempt = async (maxDim, jpegQ) => {
         const pdfDoc = await PDFDocument.create();
         for (const img of loadedImgs) {
@@ -584,7 +653,6 @@ export default function ExamFormKit() {
         return new Blob([bytes], { type: 'application/pdf' });
       };
 
-      // Step through resolution & quality binary search until under targetBytes
       const dimTiers = [1500, 1200, 950, 720];
       let bestBlob = null;
 
@@ -628,26 +696,56 @@ export default function ExamFormKit() {
   return (
     <div className="min-h-screen flex flex-col font-sans bg-[#F5F5F7] text-gray-900">
       <Head>
-        <title>Indian Govt Form &amp; Exam Toolkit — Photo, Sign &amp; Self-Attested PDF | MasterPdf</title>
+        <title>Indian Govt Form & Exam Photo, Signature Resizer & Self-Attested PDF | MasterPdf</title>
         <meta
           name="description"
-          content="1-click UPSC, SSC, GATE, NEET, Passport, and PAN Card photo & signature resizer with exact KB compressor, Self-Attested stamp maker, and target-KB marksheet PDF creator."
+          content="Free 1-click UPSC, SSC, GATE, NEET, JEE, Passport, and PAN Card photo & signature resizer with exact KB compression, Name & Date strip, Self-Attested stamp maker, and target-KB marksheet PDF creator. 100% browser-side privacy."
         />
+        <meta
+          name="keywords"
+          content="UPSC photo resizer 50kb, SSC photo name and date maker, GATE photo signature resizer, self attested PDF maker online, marksheet PDF under 200kb, PAN card photo 213x213, Indian passport photo size online"
+        />
+        <meta name="robots" content="index, follow" />
         <link rel="canonical" href={PAGE_URL} key="canonical" />
+
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content={PAGE_URL} />
+        <meta
+          property="og:title"
+          content="Indian Govt Form & Exam Toolkit — Exact-KB Photo, Sign & Self-Attested PDF | MasterPdf"
+        />
+        <meta
+          property="og:description"
+          content="Resize photos & signatures for UPSC, SSC, GATE, NEET, Passport & PAN to exact KB, add Name & Date, stamp Self-Attested copies, and create under-200KB marksheet PDFs offline in your browser."
+        />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta
+          name="twitter:title"
+          content="Indian Govt Form & Exam Toolkit | MasterPdf"
+        />
+        <meta
+          name="twitter:description"
+          content="Exact-KB exam photo/signature resizer, Self-Attested stamp generator, and marksheet PDF builder—100% private in your browser."
+        />
+
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
+        />
       </Head>
 
       <Navbar />
 
-      <main className="flex-grow max-w-6xl w-full mx-auto px-4 sm:px-6 pt-24 pb-14">
+      <main className="flex-grow max-w-6xl w-full mx-auto px-4 sm:px-6 pt-24 pb-16">
         <div className="text-center mb-7">
           <div className="inline-flex items-center gap-1.5 bg-red-100 text-[#E5322D] px-3.5 py-1 rounded-full text-xs font-bold mb-3">
-            <Sparkles size={14} /> 100% Local • Made for Indian Exam &amp; Govt Portals
+            <Sparkles size={14} /> 100% Local • Made for Indian Exam & Govt Portals
           </div>
           <h1 className="text-3xl sm:text-4xl font-black text-gray-900 mb-2 tracking-tight">
-            Govt Form &amp; Exam Toolkit
+            Govt Form & Exam Toolkit
           </h1>
           <p className="text-sm sm:text-base text-gray-600 max-w-2xl mx-auto">
-            Prepare exact-KB photos, signatures, self-attested copies, and marksheet PDFs for GATE, UPSC, SSC, NEET, Passport &amp; PAN — completely offline in your browser.
+            Prepare exact-KB photos, signatures, self-attested copies, and marksheet PDFs for GATE, UPSC, SSC, NEET, Passport & PAN — completely offline in your browser.
           </p>
         </div>
 
@@ -770,11 +868,10 @@ export default function ExamFormKit() {
                 </label>
               </div>
 
-              {/* Optional Name & Date Strip */}
               <div className="p-3.5 bg-gray-50 border border-gray-200 rounded-xl space-y-2.5 text-xs">
                 <label className="flex items-center justify-between font-bold text-gray-800 cursor-pointer">
                   <span className="inline-flex items-center gap-1.5">
-                    <Calendar size={14} className="text-[#E5322D]" /> Print Name &amp; Date on Photo
+                    <Calendar size={14} className="text-[#E5322D]" /> Print Name & Date on Photo
                   </span>
                   <input
                     type="checkbox"
@@ -947,7 +1044,7 @@ export default function ExamFormKit() {
                     onChange={(e) => setAttestIncludeText(e.target.checked)}
                     className="accent-[#E5322D]"
                   />
-                  &ldquo;Self Attested&rdquo;
+                  “Self Attested”
                 </label>
                 <label className="flex items-center gap-2 font-bold">
                   <input
@@ -1014,7 +1111,7 @@ export default function ExamFormKit() {
 
               {attestFileType === 'image' && (
                 <label className="flex items-center justify-between p-2.5 bg-gray-50 border rounded-lg font-bold cursor-pointer">
-                  <span>B&amp;W Photocopy Look (High Contrast)</span>
+                  <span>B&W Photocopy Look (High Contrast)</span>
                   <input
                     type="checkbox"
                     checked={attestPhotocopy}
@@ -1061,7 +1158,7 @@ export default function ExamFormKit() {
                 >
                   <UploadCloud size={46} className="text-[#E5322D] mb-3" />
                   <span className="bg-[#E5322D] text-white font-bold px-7 py-3 rounded-xl shadow">
-                    Upload Aadhaar / Marksheet (JPG, PNG, PDF)
+                    Upload ID / Marksheet (JPG, PNG, PDF)
                   </span>
                   <span className="text-xs text-gray-500 mt-3">Processed 100% locally on your device</span>
                 </label>
@@ -1092,7 +1189,7 @@ export default function ExamFormKit() {
                       <FileText size={54} className="text-[#E5322D] mx-auto" />
                       <p className="font-bold text-sm">{attestFile.name}</p>
                       <p className="text-xs text-gray-500">
-                        Click &ldquo;Stamp &amp; Download PDF&rdquo; to apply your self-attestation on every page.
+                        Click “Stamp & Download PDF” to apply your self-attestation on every page.
                       </p>
                     </div>
                   )}
@@ -1126,7 +1223,7 @@ export default function ExamFormKit() {
                   Combine Marksheet / Certificate Photos into Exact-KB PDF
                 </h2>
                 <p className="text-xs text-gray-500">
-                  Ideal for Scholarship, AKTU, UPSC, GATE &amp; Govt portals with strict 100 KB – 500 KB PDF limits.
+                  Ideal for Scholarship, AKTU, UPSC, GATE & Govt portals with strict 100 KB – 500 KB PDF limits.
                 </p>
               </div>
               <div className="flex items-center gap-2 text-xs">
@@ -1141,7 +1238,7 @@ export default function ExamFormKit() {
                         : 'bg-gray-50 text-gray-700 border-gray-200'
                     }`}
                   >
-                    &lt;{kb} KB
+                    <{kb} KB
                   </button>
                 ))}
                 <input
@@ -1190,7 +1287,7 @@ export default function ExamFormKit() {
                       onChange={(e) => setPdfGrayscale(e.target.checked)}
                       className="accent-[#E5322D]"
                     />
-                    B&amp;W Scan Mode (Smaller &amp; Sharper)
+                    B&W Scan Mode (Smaller & Sharper)
                   </label>
                 </div>
 
@@ -1225,7 +1322,7 @@ export default function ExamFormKit() {
                   >
                     {isBuildingPdf ? (
                       <>
-                        <RefreshCw size={18} className="animate-spin" /> Optimizing to &lt;{pdfTargetKb} KB...
+                        <RefreshCw size={18} className="animate-spin" /> Optimizing to <{pdfTargetKb} KB...
                       </>
                     ) : (
                       <>
@@ -1254,9 +1351,146 @@ export default function ExamFormKit() {
         <div className="mt-8 text-center">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 bg-white border border-gray-200 px-4 py-2 rounded-full">
             <ShieldCheck size={15} className="text-green-600" />
-            100% Private: Aadhaar, marksheets, photos, and signatures never leave your browser.
+            100% Private: IDs, marksheets, photos, and signatures never leave your browser.
           </span>
         </div>
+
+        {/* ==================== STATIC SEO CONTENT FOR SEARCH ENGINES ==================== */}
+        <article className="mt-14 space-y-10 text-gray-700">
+          {/* Section 1: Exam Size Reference Table */}
+          <section className="bg-white border border-gray-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+            <h2 className="text-xl sm:text-2xl font-black text-gray-900 mb-3 flex items-center gap-2">
+              <BookOpen size={20} className="text-[#E5322D]" />
+              Indian Exam & Govt Portal Photo, Signature & PDF Size Guide
+            </h2>
+            <p className="text-sm leading-relaxed mb-5">
+              Indian competitive exam and government portals enforce strict pixel dimensions and file-size ceilings. Uploading an oversized image or wrong aspect ratio causes instant form rejection. Use the MasterPdf presets above or refer to the standard requirements below:
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead>
+                  <tr className="bg-gray-50 border-y border-gray-200 text-gray-900">
+                    <th className="py-2.5 px-3 font-bold">Exam / Portal</th>
+                    <th className="py-2.5 px-3 font-bold">Dimensions (px)</th>
+                    <th className="py-2.5 px-3 font-bold">Physical Size</th>
+                    <th className="py-2.5 px-3 font-bold">Max File Size</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  <tr>
+                    <td className="py-2.5 px-3 font-semibold text-gray-900">GATE Photo</td>
+                    <td className="py-2.5 px-3">480 × 640 px</td>
+                    <td className="py-2.5 px-3">3.5 × 4.5 cm</td>
+                    <td className="py-2.5 px-3">Up to 200 KB (JPG)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-semibold text-gray-900">GATE Signature</td>
+                    <td className="py-2.5 px-3">560 × 160 px</td>
+                    <td className="py-2.5 px-3">7 × 2 cm</td>
+                    <td className="py-2.5 px-3">Up to 150 KB (JPG)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-semibold text-gray-900">UPSC / SSC Photo</td>
+                    <td className="py-2.5 px-3">350 × 450 px</td>
+                    <td className="py-2.5 px-3">3.5 × 4.5 cm</td>
+                    <td className="py-2.5 px-3">20 KB – 50 KB (JPG)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-semibold text-gray-900">UPSC / SSC Signature</td>
+                    <td className="py-2.5 px-3">300 × 100 px</td>
+                    <td className="py-2.5 px-3">4 × 2 cm</td>
+                    <td className="py-2.5 px-3">10 KB – 20 KB (JPG)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-semibold text-gray-900">Indian Passport Seva</td>
+                    <td className="py-2.5 px-3">413 × 531 px</td>
+                    <td className="py-2.5 px-3">35 × 45 mm @ 300 DPI</td>
+                    <td className="py-2.5 px-3">Up to 300 KB (JPG)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-semibold text-gray-900">PAN Card (NSDL / UTIITSL)</td>
+                    <td className="py-2.5 px-3">213 × 213 px (Photo) / 400 × 200 px (Sign)</td>
+                    <td className="py-2.5 px-3">2.5 × 2.5 cm</td>
+                    <td className="py-2.5 px-3">30 KB (Photo) / 60 KB (Sign)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-3 font-semibold text-gray-900">NEET / JEE Main Photo</td>
+                    <td className="py-2.5 px-3">350 × 450 px</td>
+                    <td className="py-2.5 px-3">3.5 × 4.5 cm (with Name & DOP)</td>
+                    <td className="py-2.5 px-3">10 KB – 200 KB (JPG)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Section 2: How Each Tool Works */}
+          <section className="bg-white border border-gray-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+            <h2 className="text-xl sm:text-2xl font-black text-gray-900 mb-4">
+              How to Prepare Exam Application Documents in 3 Simple Steps
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-sm">
+              <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+                <h3 className="font-bold text-gray-900 mb-1.5">1. Exact-KB Photo & Signature Resizer</h3>
+                <p className="text-xs leading-relaxed text-gray-600">
+                  Pick your exam preset (GATE, UPSC, SSC, NEET, Passport, or PAN) or enter custom pixels and KB limits. Our binary-search JPEG optimizer hits your exact KB target while keeping facial features and ink strokes crisp. You can also print your Name and Date of Photo (DOP) directly on the bottom strip.
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+                <h3 className="font-bold text-gray-900 mb-1.5">2. Self-Attested Document Stamp</h3>
+                <p className="text-xs leading-relaxed text-gray-600">
+                  Skip printing and scanning just to self-attest a copy. Upload any ID card, caste certificate, or marksheet (JPG, PNG, or PDF), draw your signature with a mouse or touchscreen in realistic blue or black pen ink, toggle the high-contrast B&W photocopy filter, and download a ready-to-upload JPG or PDF.
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+                <h3 className="font-bold text-gray-900 mb-1.5">3. Marksheet to Under-200KB PDF</h3>
+                <p className="text-xs leading-relaxed text-gray-600">
+                  Scholarship, university counselling (AKTU, JoSAA, CUET), and recruitment portals often demand a single merged PDF under 100 KB, 200 KB, or 300 KB. Upload your 10th, 12th, and semester marksheet photos, select your KB cap, and generate a clean A4 PDF locally in seconds.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* Section 3: FAQs */}
+          <section className="bg-white border border-gray-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+            <h2 className="text-xl sm:text-2xl font-black text-gray-900 mb-4 flex items-center gap-2">
+              <HelpCircle size={20} className="text-[#E5322D]" />
+              Frequently Asked Questions
+            </h2>
+            <div className="space-y-4">
+              {FAQ_ITEMS.map((item) => (
+                <div key={item.q} className="border-b border-gray-100 pb-4 last:border-b-0 last:pb-0">
+                  <h3 className="text-sm sm:text-base font-bold text-gray-900 mb-1">{item.q}</h3>
+                  <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">{item.a}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Section 4: Related MasterPdf Tools (Internal Linking) */}
+          <section className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
+            <h2 className="text-base font-bold text-gray-900 mb-3">
+              More Free PDF Tools on MasterPdf
+            </h2>
+            <div className="flex flex-wrap gap-2.5 text-xs font-bold">
+              <Link href="/compress-pdf" className="px-3.5 py-2 rounded-lg bg-gray-100 hover:bg-red-50 hover:text-[#E5322D] transition">
+                Compress PDF to Exact KB
+              </Link>
+              <Link href="/merge-pdf" className="px-3.5 py-2 rounded-lg bg-gray-100 hover:bg-red-50 hover:text-[#E5322D] transition">
+                Merge PDF Files
+              </Link>
+              <Link href="/pdf-forms" className="px-3.5 py-2 rounded-lg bg-gray-100 hover:bg-red-50 hover:text-[#E5322D] transition">
+                Fill & Sign PDF Forms
+              </Link>
+              <Link href="/ocr-pdf" className="px-3.5 py-2 rounded-lg bg-gray-100 hover:bg-red-50 hover:text-[#E5322D] transition">
+                OCR Scanned PDF to Text
+              </Link>
+              <Link href="/protect-pdf" className="px-3.5 py-2 rounded-lg bg-gray-100 hover:bg-red-50 hover:text-[#E5322D] transition">
+                Password Protect PDF
+              </Link>
+            </div>
+          </section>
+        </article>
       </main>
 
       <Footer />
