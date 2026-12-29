@@ -1238,7 +1238,7 @@ export default function ExamFormKit() {
                         : 'bg-gray-50 text-gray-700 border-gray-200'
                     }`}
                   >
-                    <{kb} KB
+                    &lt;{kb} KB
                   </button>
                 ))}
                 <input
@@ -1322,7 +1322,7 @@ export default function ExamFormKit() {
                   >
                     {isBuildingPdf ? (
                       <>
-                        <RefreshCw size={18} className="animate-spin" /> Optimizing to <{pdfTargetKb} KB...
+                        <RefreshCw size={18} className="animate-spin" /> Optimizing to &lt;{pdfTargetKb} KB...
                       </>
                     ) : (
                       <>
